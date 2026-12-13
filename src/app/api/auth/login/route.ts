@@ -1,11 +1,12 @@
 import crypto from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
-  DEFAULT_DEMO_ADMIN_PASSWORD,
   DEFAULT_DEMO_SESSION,
   getOriginFromRequest,
   isOwnerAdminEmail,
+  isShareableDemoAdminEmail,
   setSessionCookie,
+  SHAREABLE_DEMO_ADMIN,
   signToken,
   verifyPassword,
 } from '@/lib/auth';
@@ -18,6 +19,7 @@ import {
   saveStoreState,
 } from '@/lib/db';
 import { checkEmailRateLimit, sendMagicLinkEmail } from '@/lib/email';
+import { hasAnyBackofficePermission, resolvePermissionsForRole } from '@/lib/rbac';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,22 +105,23 @@ export async function POST(request: NextRequest) {
     }
 
     const matchedUser = state.users.find((u) => u.email.toLowerCase() === rawEmail);
-    const isSeedAdmin = isOwnerAdminEmail(rawEmail);
+    const isOwner = isOwnerAdminEmail(rawEmail);
+    const isDemoAdmin = isShareableDemoAdminEmail(rawEmail);
 
     if (matchedUser) {
-      if (matchedUser.status === 'Suspendu') {
+      if (!isOwner && matchedUser.status === 'Suspendu') {
         return NextResponse.json(
           { error: 'Ce compte est suspendu. Contactez un Super administrateur.' },
           { status: 403 }
         );
       }
-      if (matchedUser.status === 'En attente') {
+      if (!isOwner && matchedUser.status === 'En attente') {
         return NextResponse.json(
           { error: "Votre compte est en attente de validation par un administrateur." },
           { status: 403 }
         );
       }
-      if (matchedUser.status === 'Invité') {
+      if (!isOwner && matchedUser.status === 'Invité') {
         return NextResponse.json(
           { error: "Veuillez d'abord activer votre compte via le lien d'invitation reçu par e-mail." },
           { status: 403 }
@@ -136,8 +139,8 @@ export async function POST(request: NextRequest) {
           { status: 401 }
         );
       }
-    } else if (isSeedAdmin) {
-      if (!timingSafeStringEqual(password, DEFAULT_DEMO_ADMIN_PASSWORD)) {
+    } else if (isDemoAdmin) {
+      if (!timingSafeStringEqual(password, SHAREABLE_DEMO_ADMIN.defaultPassword)) {
         return NextResponse.json(
           { error: 'Adresse e-mail ou mot de passe incorrect.' },
           { status: 401 }
@@ -180,26 +183,45 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const resolvedRoleId = isOwner
+      ? 'super_admin'
+      : matchedUser?.roleId || (isDemoAdmin ? SHAREABLE_DEMO_ADMIN.roleId : 'user');
+    const resolvedRoleObj = state.roles.find((r) => r.id === resolvedRoleId);
+    const resolvedRoleLabel = isOwner
+      ? 'Super admin'
+      : resolvedRoleObj?.name || matchedUser?.roleLabel || (isDemoAdmin ? 'Admin' : 'Utilisateur');
+
+    const permissions = resolvePermissionsForRole(resolvedRoleId, state.roles, isOwner);
+    const isSuperAdmin = isOwner || resolvedRoleId === 'super_admin';
+    const hasBackofficeAccess = hasAnyBackofficePermission(permissions, isSuperAdmin);
+
     const sessionData = matchedUser
       ? {
           email: matchedUser.email,
           name: matchedUser.name,
           initials: matchedUser.initials || makeInitials(matchedUser.name),
-          role: isSeedAdmin ? 'Super admin' : matchedUser.roleLabel,
+          role: resolvedRoleLabel,
         }
-      : {
-          ...DEFAULT_DEMO_SESSION,
-          email: rawEmail,
-        };
+      : isDemoAdmin
+        ? {
+            email: SHAREABLE_DEMO_ADMIN.email,
+            name: SHAREABLE_DEMO_ADMIN.name,
+            initials: SHAREABLE_DEMO_ADMIN.initials,
+            role: resolvedRoleLabel,
+          }
+        : {
+            ...DEFAULT_DEMO_SESSION,
+            email: rawEmail,
+          };
 
     const log = createActivityLog(sessionData, {
       verb: "s'est connecté via",
       targetName: 'E-mail & mot de passe',
-      subtitle: `${rawEmail} · Session ${remember ? 'persistante' : 'temporaire'} vérifiée`,
+      subtitle: `${rawEmail} · Rôle ${resolvedRoleLabel}`,
       category: 'Connexions',
       changeFrom: 'Hors ligne',
       changeTo: 'Connecté',
-      reason: 'Connexion authentifiée au back-office PulseAdmin',
+      reason: 'Connexion authentifiée à PulseAdmin',
     });
     state.logs = [log, ...state.logs];
     state.notifAllRead = false;
@@ -207,8 +229,12 @@ export async function POST(request: NextRequest) {
 
     const res = NextResponse.json({
       success: true,
-      admin: sessionData,
-      state: nextState,
+      admin: { ...sessionData, roleId: resolvedRoleId },
+      permissions,
+      isSuperAdmin,
+      hasBackofficeAccess,
+      memberProfile: matchedUser ?? null,
+      state: hasBackofficeAccess ? nextState : undefined,
     });
     setSessionCookie(res, sessionData, remember);
     return res;

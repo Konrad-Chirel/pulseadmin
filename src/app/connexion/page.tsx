@@ -151,7 +151,7 @@ function ConnexionContent() {
         setConfirmPassword('');
         return;
       }
-      router.push('/');
+      router.push(res.hasBackofficeAccess ? '/' : '/espace-membre');
       return;
     }
 
@@ -167,7 +167,7 @@ function ConnexionContent() {
       setError(res.error || 'Identifiants invalides.');
       return;
     }
-    router.push('/');
+    router.push(res.hasBackofficeAccess ? '/' : '/espace-membre');
   };
 
   const handleGoogle = () => {
@@ -183,8 +183,8 @@ function ConnexionContent() {
 
   const fillDemoAdmin = () => {
     switchMode('password');
-    setEmail('mdgkonrad@gmail.com');
-    setPassword('PulseAdmin2026!');
+    setEmail('demo.admin@novalearn.fr');
+    setPassword('DemoAdmin2026!');
   };
 
   const isAuthTab = mode === 'password' || mode === 'register';
@@ -578,11 +578,18 @@ function ConnexionContent() {
 
               {mode === 'password' && (
                 <div className="pt-2 border-t border-border-hairline flex items-center justify-between gap-2">
-                  <span className="text-[12px] text-ink-secondary">Accès démo Super admin</span>
+                  <div className="flex flex-col">
+                    <span className="text-[12px] font-semibold text-ink">
+                      Compte Administrateur démo
+                    </span>
+                    <span className="text-[11px] text-ink-secondary">
+                      demo.admin@novalearn.fr
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={fillDemoAdmin}
-                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary hover:underline"
+                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary hover:underline shrink-0"
                   >
                     <KeyRound className="w-3.5 h-3.5" />
                     <span>Pré-remplir</span>

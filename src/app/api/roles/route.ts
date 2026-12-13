@@ -1,15 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
+import { requireActor } from '@/lib/rbac';
 import type { RoleItem } from '@/types/pulseadmin';
 
 export async function POST(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   try {
+    const state = await getStoreState();
+    const auth = requireActor(request, state, 'super_admin');
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.actor.session;
+
     const body = await request.json();
     const cleanName = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
     const description =
@@ -20,8 +20,6 @@ export async function POST(request: NextRequest) {
     if (!cleanName) {
       return NextResponse.json({ error: 'Le nom du rôle est requis.' }, { status: 400 });
     }
-
-    const state = await getStoreState();
     const newRole: RoleItem = {
       id: `role_${Date.now().toString(36)}`,
       name: cleanName,

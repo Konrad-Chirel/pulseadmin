@@ -1,23 +1,24 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
+import { requireActor } from '@/lib/rbac';
 import type { PlatformSettings } from '@/types/pulseadmin';
 
 export async function PATCH(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   try {
     const body = await request.json();
     const state = await getStoreState();
 
     if (typeof body.notifAllRead === 'boolean' && !body.patch) {
+      const auth = requireActor(request, state, 'backoffice');
+      if (auth.errorResponse) return auth.errorResponse;
       state.notifAllRead = body.notifAllRead;
       const nextState = await saveStoreState(state);
       return NextResponse.json({ success: true, state: nextState });
     }
+
+    const auth = requireActor(request, state, 'edit_settings');
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.actor.session;
 
     const patch = (body.patch || {}) as Partial<PlatformSettings>;
     const logSummary = typeof body.logSummary === 'string' ? body.logSummary : 'Plateforme';

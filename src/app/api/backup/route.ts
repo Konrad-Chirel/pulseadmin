@@ -1,16 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createActivityLog, getStoreState, nowTimeString, saveStoreState } from '@/lib/db';
+import { requireActor } from '@/lib/rbac';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   const state = await getStoreState();
+  const auth = requireActor(request, state, 'export_csv');
+  if (auth.errorResponse) return auth.errorResponse;
+  const session = auth.actor.session;
   const t = nowTimeString();
   state.settings = {
     ...state.settings,

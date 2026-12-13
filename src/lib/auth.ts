@@ -127,11 +127,25 @@ export function verifyToken<T extends { exp: number }>(token: string | undefined
   }
 }
 
-export const OWNER_ADMIN_EMAILS = new Set(['mdgkonrad@gmail.com', 'konrad@novalearn.fr']);
+export const OWNER_ADMIN_EMAILS = new Set(['mdgkonrad@gmail.com']);
+
+export const SHAREABLE_DEMO_ADMIN = {
+  email: 'demo.admin@novalearn.fr',
+  name: 'Alex Mercier',
+  initials: 'AM',
+  roleId: 'admin',
+  role: 'Admin',
+  defaultPassword: process.env.DEMO_ADMIN_PASSWORD?.trim() || 'DemoAdmin2026!',
+} as const;
 
 export function isOwnerAdminEmail(email: string | undefined | null): boolean {
   if (!email) return false;
   return OWNER_ADMIN_EMAILS.has(email.trim().toLowerCase());
+}
+
+export function isShareableDemoAdminEmail(email: string | undefined | null): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase() === SHAREABLE_DEMO_ADMIN.email;
 }
 
 export const DEFAULT_DEMO_SESSION: Omit<SessionPayload, 'exp'> = {
@@ -143,18 +157,8 @@ export const DEFAULT_DEMO_SESSION: Omit<SessionPayload, 'exp'> = {
 
 export function getSessionFromRequest(request: NextRequest): SessionPayload | null {
   const raw = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-  if (raw) {
-    const verified = verifyToken<SessionPayload>(raw);
-    if (verified) return verified;
-  }
-  const loggedOut = request.cookies.get(LOGGED_OUT_COOKIE_NAME)?.value === '1';
-  if (loggedOut) return null;
-
-  // Seamless portfolio demo access on initial visit until the user explicitly logs out
-  return {
-    ...DEFAULT_DEMO_SESSION,
-    exp: Math.floor(Date.now() / 1000) + 86400,
-  };
+  if (!raw) return null;
+  return verifyToken<SessionPayload>(raw);
 }
 
 export function setSessionCookie(

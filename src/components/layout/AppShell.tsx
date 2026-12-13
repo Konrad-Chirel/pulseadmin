@@ -53,6 +53,9 @@ export function AppShell({
   const {
     hydrated,
     isAuthenticated,
+    hasBackofficeAccess,
+    isSuperAdmin,
+    permissions,
     admin,
     settings,
     logs,
@@ -88,10 +91,15 @@ export function AppShell({
   }, [notifOpen]);
 
   useEffect(() => {
-    if (hydrated && !isAuthenticated) {
+    if (!hydrated) return;
+    if (!isAuthenticated) {
       router.replace('/connexion');
+      return;
     }
-  }, [hydrated, isAuthenticated, router]);
+    if (!hasBackofficeAccess) {
+      router.replace('/espace-membre');
+    }
+  }, [hydrated, isAuthenticated, hasBackofficeAccess, router]);
 
   const activeAlerts = alerts.filter((a) => !a.resolved);
   const recentNotifLogs = logs
@@ -108,7 +116,19 @@ export function AppShell({
     router.push('/connexion');
   };
 
-  const showMobileFab = pathname === '/' || pathname === '/utilisateurs';
+  const canInvite = isSuperAdmin || permissions.toggle_user_status;
+  const showMobileFab = canInvite && (pathname === '/' || pathname === '/utilisateurs');
+  const isReadOnlySection =
+    (isSettingsPath && !isSuperAdmin && !permissions.edit_settings) ||
+    (pathname === '/roles' && !isSuperAdmin);
+
+  if (!hydrated || !isAuthenticated || !hasBackofficeAccess) {
+    return (
+      <div className="min-h-dvh bg-background flex items-center justify-center text-[13px] text-ink-secondary">
+        Chargement de PulseAdmin…
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh flex flex-col md:flex-row bg-background text-ink">
@@ -625,7 +645,7 @@ export function AppShell({
               <LogOut className="w-[17px] h-[17px]" strokeWidth={1.7} />
             </button>
 
-            {showTopInviteButton && (
+            {showTopInviteButton && canInvite && (
               <button
                 type="button"
                 onClick={() => setInviteModalOpen(true)}
@@ -637,6 +657,20 @@ export function AppShell({
             )}
           </div>
         </header>
+
+        {/* Role Read-Only Notice Banner when an Admin views Super Admin sections */}
+        {isReadOnlySection && (
+          <div
+            role="status"
+            className="bg-primary-wash border-b border-primary/15 px-4 md:px-8 py-2.5 flex items-center gap-2 text-[13px] font-medium text-on-primary-wash"
+          >
+            <Info className="w-4 h-4 text-primary shrink-0" strokeWidth={1.8} />
+            <span>
+              <strong>Mode consultation ({admin.role})</strong> · Les modifications de cette
+              section sont réservées au <strong>Super administrateur</strong>.
+            </span>
+          </div>
+        )}
 
         {/* Global Live Maintenance Mode Banner */}
         {settings.maintenanceMode && (

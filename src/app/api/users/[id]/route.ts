@@ -1,32 +1,57 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getOriginFromRequest, getSessionFromRequest, signToken } from '@/lib/auth';
+import { getOriginFromRequest, signToken } from '@/lib/auth';
 import { createActivityLog, getStoreState, nowTimeString, saveStoreState } from '@/lib/db';
 import {
   checkEmailRateLimit,
   sendDirectUserEmail,
   sendPasswordResetEmail,
 } from '@/lib/email';
+import { isProtectedSuperAdminTarget, requireActor } from '@/lib/rbac';
 import type { UserPlan, UserStatus } from '@/types/pulseadmin';
 
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   const { id } = await context.params;
 
   try {
     const body = await request.json();
     const action = typeof body.action === 'string' ? body.action : '';
     const state = await getStoreState();
+
+    const requiredPerm = action === 'change_role' ? 'change_roles' : 'toggle_user_status';
+    const auth = requireActor(request, state, requiredPerm);
+    if (auth.errorResponse) return auth.errorResponse;
+    const { actor } = auth;
+    const session = actor.session;
+
     const target = state.users.find((u) => u.id === id);
 
     if (!target) {
       return NextResponse.json({ error: 'Utilisateur introuvable.' }, { status: 404 });
+    }
+
+    // Protect owner/Super admin accounts from modification by lower-privilege admins
+    if (
+      !actor.isSuperAdmin &&
+      isProtectedSuperAdminTarget(target) &&
+      (action === 'toggle_lock' ||
+        action === 'restore_status' ||
+        action === 'change_role' ||
+        action === 'change_plan')
+    ) {
+      return NextResponse.json(
+        { error: 'Seul un Super administrateur peut modifier ce compte protégé.' },
+        { status: 403 }
+      );
+    }
+
+    if (action === 'change_role' && body.roleId === 'super_admin' && !actor.isSuperAdmin) {
+      return NextResponse.json(
+        { error: 'Seul un Super administrateur peut attribuer le rôle Super admin.' },
+        { status: 403 }
+      );
     }
 
     const t = nowTimeString();

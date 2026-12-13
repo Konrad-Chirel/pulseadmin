@@ -1,14 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
+import { isProtectedSuperAdminTarget, requireActor } from '@/lib/rbac';
 import type { UserStatus } from '@/types/pulseadmin';
 
 export async function POST(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   try {
     const body = await request.json();
     const userIds: string[] = Array.isArray(body.userIds) ? body.userIds : [];
@@ -21,11 +16,27 @@ export async function POST(request: NextRequest) {
     const state = await getStoreState();
 
     if (action === 'status') {
+      const auth = requireActor(request, state, 'toggle_user_status');
+      if (auth.errorResponse) return auth.errorResponse;
+      const { actor } = auth;
+      const session = actor.session;
+
       const status = body.status as UserStatus;
-      state.users = state.users.map((u) => (userIds.includes(u.id) ? { ...u, status } : u));
+      const eligibleIds = state.users
+        .filter((u) => userIds.includes(u.id) && (actor.isSuperAdmin || !isProtectedSuperAdminTarget(u)))
+        .map((u) => u.id);
+
+      if (eligibleIds.length === 0) {
+        return NextResponse.json(
+          { error: 'Impossible de modifier le statut d’un Super administrateur.' },
+          { status: 403 }
+        );
+      }
+
+      state.users = state.users.map((u) => (eligibleIds.includes(u.id) ? { ...u, status } : u));
       const log = createActivityLog(session, {
         verb: status === 'Suspendu' ? 'a suspendu' : 'a activé',
-        targetName: `${userIds.length} comptes sélectionnés`,
+        targetName: `${eligibleIds.length} comptes sélectionnés`,
         subtitle: `Action groupée · Nouveau statut : ${status}`,
         category: 'Comptes',
         changeFrom: 'Mixte',
@@ -39,18 +50,40 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === 'role') {
+      const auth = requireActor(request, state, 'change_roles');
+      if (auth.errorResponse) return auth.errorResponse;
+      const { actor } = auth;
+      const session = actor.session;
+
       const roleId = typeof body.roleId === 'string' ? body.roleId : '';
+      if (roleId === 'super_admin' && !actor.isSuperAdmin) {
+        return NextResponse.json(
+          { error: 'Seul un Super administrateur peut attribuer le rôle Super admin.' },
+          { status: 403 }
+        );
+      }
       const nextRole = state.roles.find((r) => r.id === roleId);
       if (!nextRole) {
         return NextResponse.json({ error: 'Rôle introuvable.' }, { status: 404 });
       }
+      const eligibleIds = state.users
+        .filter((u) => userIds.includes(u.id) && (actor.isSuperAdmin || !isProtectedSuperAdminTarget(u)))
+        .map((u) => u.id);
+
+      if (eligibleIds.length === 0) {
+        return NextResponse.json(
+          { error: 'Impossible de modifier le rôle d’un Super administrateur.' },
+          { status: 403 }
+        );
+      }
+
       state.users = state.users.map((u) =>
-        userIds.includes(u.id) ? { ...u, roleId: nextRole.id, roleLabel: nextRole.name } : u
+        eligibleIds.includes(u.id) ? { ...u, roleId: nextRole.id, roleLabel: nextRole.name } : u
       );
       const log = createActivityLog(session, {
         verb: 'a attribué le rôle',
         targetName: nextRole.name,
-        suffix: `à ${userIds.length} utilisateurs`,
+        suffix: `à ${eligibleIds.length} utilisateurs`,
         subtitle: 'Action groupée sur les permissions',
         category: 'Rôles',
         changeFrom: 'Rôles variés',

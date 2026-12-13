@@ -18,6 +18,7 @@ import {
   saveUserCredential,
   todayFrDate,
 } from '@/lib/db';
+import { hasAnyBackofficePermission, resolvePermissionsForRole } from '@/lib/rbac';
 import type { PlatformUser } from '@/types/pulseadmin';
 
 export const dynamic = 'force-dynamic';
@@ -176,7 +177,15 @@ export async function GET(request: NextRequest) {
       state.notifAllRead = false;
       await saveStoreState(state);
 
-      const res = NextResponse.redirect(new URL('/', origin));
+      const permissions = resolvePermissionsForRole(resolvedRoleId, state.roles, ownerAdmin);
+      const canEnterBackoffice = hasAnyBackofficePermission(
+        permissions,
+        ownerAdmin || resolvedRoleId === 'super_admin'
+      );
+
+      const res = NextResponse.redirect(
+        new URL(canEnterBackoffice ? '/' : '/espace-membre', origin)
+      );
       clearStateCookie(res);
       setSessionCookie(res, sessionData, parsedState.remember);
       return res;
@@ -296,13 +305,21 @@ export async function GET(request: NextRequest) {
       return res;
     }
 
+    const permissions = resolvePermissionsForRole(newUser.roleId, state.roles, ownerAdmin);
+    const canEnterBackoffice = hasAnyBackofficePermission(
+      permissions,
+      ownerAdmin || newUser.roleId === 'super_admin'
+    );
+
     const sessionData = {
       email: newUser.email,
       name: newUser.name,
       initials: newUser.initials,
       role: newUser.roleLabel,
     };
-    const res = NextResponse.redirect(new URL('/', origin));
+    const res = NextResponse.redirect(
+      new URL(canEnterBackoffice ? '/' : '/espace-membre', origin)
+    );
     clearStateCookie(res);
     setSessionCookie(res, sessionData, parsedState.remember);
     return res;

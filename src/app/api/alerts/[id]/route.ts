@@ -1,25 +1,40 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createActivityLog, getStoreState, nowTimeString, saveStoreState } from '@/lib/db';
+import { isProtectedSuperAdminTarget, requireActor } from '@/lib/rbac';
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   const { id } = await context.params;
   try {
     const body = await request.json();
     const suspendAccount = Boolean(body.suspendAccount);
     const state = await getStoreState();
+
+    const auth = requireActor(
+      request,
+      state,
+      suspendAccount ? 'toggle_user_status' : 'view_audit_logs'
+    );
+    if (auth.errorResponse) return auth.errorResponse;
+    const { actor } = auth;
+    const session = actor.session;
+
     const alert = state.alerts.find((a) => a.id === id);
 
     if (!alert) {
       return NextResponse.json({ error: 'Alerte introuvable.' }, { status: 404 });
+    }
+
+    if (suspendAccount && alert.targetUserId) {
+      const targetCheck = state.users.find((u) => u.id === alert.targetUserId);
+      if (targetCheck && !actor.isSuperAdmin && isProtectedSuperAdminTarget(targetCheck)) {
+        return NextResponse.json(
+          { error: 'Impossible de suspendre un Super administrateur.' },
+          { status: 403 }
+        );
+      }
     }
 
     state.alerts = state.alerts.map((a) => (a.id === id ? { ...a, resolved: true } : a));

@@ -44,6 +44,7 @@ export interface ActionResponse {
   error?: string;
   message?: string;
   pendingApproval?: boolean;
+  hasBackofficeAccess?: boolean;
   emailResult?: EmailApiResult;
   acceptUrl?: string;
   magicUrl?: string;
@@ -51,9 +52,22 @@ export interface ActionResponse {
   roleId?: RoleId;
 }
 
+const DEFAULT_PERMISSIONS: Record<PermissionKey, boolean> = {
+  view_users: false,
+  toggle_user_status: false,
+  change_roles: false,
+  view_audit_logs: false,
+  export_csv: false,
+  edit_settings: false,
+};
+
 interface PulseAdminContextValue {
   hydrated: boolean;
   isAuthenticated: boolean;
+  hasBackofficeAccess: boolean;
+  isSuperAdmin: boolean;
+  permissions: Record<PermissionKey, boolean>;
+  memberProfile: PlatformUser | null;
   emailConfigured: boolean;
   googleOAuthConfigured: boolean;
   storageBackend: 'supabase' | 'file' | 'memory';
@@ -144,7 +158,11 @@ function downloadCsv(filename: string, headers: string[], rows: string[][]) {
 
 export function PulseAdminProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
-  const [isAuthenticated, setIsAuthenticated] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [hasBackofficeAccess, setHasBackofficeAccess] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [permissions, setPermissions] = useState<Record<PermissionKey, boolean>>(DEFAULT_PERMISSIONS);
+  const [memberProfile, setMemberProfile] = useState<PlatformUser | null>(null);
   const [emailConfigured, setEmailConfigured] = useState(false);
   const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
   const [storageBackend, setStorageBackend] = useState<'supabase' | 'file' | 'memory'>('file');
@@ -175,8 +193,30 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       if (!res.ok) return;
       const data = await res.json();
       setIsAuthenticated(Boolean(data.authenticated));
+      setHasBackofficeAccess(Boolean(data.hasBackofficeAccess));
+      setIsSuperAdmin(Boolean(data.isSuperAdmin));
+      setPermissions(data.permissions || DEFAULT_PERMISSIONS);
+      setMemberProfile(data.memberProfile || null);
       if (data.admin) setAdmin(data.admin);
-      if (data.state) applyServerState(data.state);
+      if (data.state) {
+        applyServerState(data.state);
+      } else if (data.publicSettings) {
+        setSettings((prev) => ({
+          ...prev,
+          productName: data.publicSettings.productName ?? prev.productName,
+          supportEmail: data.publicSettings.supportEmail ?? prev.supportEmail,
+          accessMode: data.publicSettings.accessMode ?? prev.accessMode,
+          authMethods: data.publicSettings.authMethods ?? prev.authMethods,
+          restrictDomains: data.publicSettings.restrictDomains ?? prev.restrictDomains,
+          allowedDomains: data.publicSettings.allowedDomains ?? prev.allowedDomains,
+          maintenanceMode: data.publicSettings.maintenanceMode ?? prev.maintenanceMode,
+          security: {
+            ...prev.security,
+            enforceStrongPassword:
+              data.publicSettings.enforceStrongPassword ?? prev.security.enforceStrongPassword,
+          },
+        }));
+      }
       if (data.meta) {
         setEmailConfigured(Boolean(data.meta.emailConfigured));
         setGoogleOAuthConfigured(Boolean(data.meta.googleOAuthConfigured));
@@ -267,8 +307,12 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
         }
         if (data.admin) setAdmin(data.admin);
         setIsAuthenticated(true);
-        applyServerState(data.state);
-        return { ok: true };
+        setHasBackofficeAccess(Boolean(data.hasBackofficeAccess));
+        setIsSuperAdmin(Boolean(data.isSuperAdmin));
+        setPermissions(data.permissions || DEFAULT_PERMISSIONS);
+        setMemberProfile(data.memberProfile || null);
+        if (data.state) applyServerState(data.state);
+        return { ok: true, hasBackofficeAccess: Boolean(data.hasBackofficeAccess) };
       } catch {
         return { ok: false, error: 'Erreur réseau lors de la connexion.' };
       }
@@ -310,7 +354,15 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
         }
         if (data.admin) setAdmin(data.admin);
         setIsAuthenticated(true);
-        return { ok: true, pendingApproval: false };
+        setHasBackofficeAccess(Boolean(data.hasBackofficeAccess));
+        setIsSuperAdmin(Boolean(data.isSuperAdmin));
+        setPermissions(data.permissions || DEFAULT_PERMISSIONS);
+        setMemberProfile(data.memberProfile || null);
+        return {
+          ok: true,
+          pendingApproval: false,
+          hasBackofficeAccess: Boolean(data.hasBackofficeAccess),
+        };
       } catch {
         return { ok: false, error: "Erreur réseau lors de l'inscription." };
       }
@@ -325,6 +377,10 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       // ignore
     }
     setIsAuthenticated(false);
+    setHasBackofficeAccess(false);
+    setIsSuperAdmin(false);
+    setPermissions(DEFAULT_PERMISSIONS);
+    setMemberProfile(null);
   }, []);
 
   const requestAdminPasswordReset = useCallback(
@@ -655,7 +711,11 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
           body: JSON.stringify({ action: 'toggle_permission', permission }),
         });
         const data = await res.json();
-        if (res.ok) applyServerState(data.state);
+        if (!res.ok) {
+          pushToast(data.error || 'Action réservée au Super administrateur', { tone: 'danger' });
+          return;
+        }
+        applyServerState(data.state);
       } catch {
         pushToast('Erreur réseau', { tone: 'danger' });
       }
@@ -799,7 +859,11 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
     try {
       const res = await fetch('/api/reset', { method: 'POST' });
       const data = await res.json();
-      if (res.ok) applyServerState(data.state);
+      if (!res.ok) {
+        pushToast(data.error || 'Action réservée au Super administrateur', { tone: 'danger' });
+        return;
+      }
+      applyServerState(data.state);
       pushToast('Données de démonstration réinitialisées', { tone: 'info' });
     } catch {
       pushToast('Erreur réseau', { tone: 'danger' });
@@ -881,6 +945,10 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
     () => ({
       hydrated,
       isAuthenticated,
+      hasBackofficeAccess,
+      isSuperAdmin,
+      permissions,
+      memberProfile,
       emailConfigured,
       googleOAuthConfigured,
       storageBackend,
@@ -929,6 +997,10 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
     [
       hydrated,
       isAuthenticated,
+      hasBackofficeAccess,
+      isSuperAdmin,
+      permissions,
+      memberProfile,
       emailConfigured,
       googleOAuthConfigured,
       storageBackend,

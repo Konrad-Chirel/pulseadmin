@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
+import { requireActor } from '@/lib/rbac';
 import { PERMISSIONS_META } from '@/data/seedData';
 import type { PermissionKey } from '@/types/pulseadmin';
 
@@ -8,15 +8,14 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   const { id } = await context.params;
   try {
-    const body = await request.json();
     const state = await getStoreState();
+    const auth = requireActor(request, state, 'super_admin');
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.actor.session;
+
+    const body = await request.json();
     const target = state.roles.find((r) => r.id === id);
 
     if (!target) {
@@ -80,13 +79,12 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   const { id } = await context.params;
   const state = await getStoreState();
+  const auth = requireActor(request, state, 'super_admin');
+  if (auth.errorResponse) return auth.errorResponse;
+  const session = auth.actor.session;
+
   const target = state.roles.find((r) => r.id === id);
 
   if (!target) {

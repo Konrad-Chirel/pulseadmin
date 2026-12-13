@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getOriginFromRequest, getSessionFromRequest, signToken } from '@/lib/auth';
+import { getOriginFromRequest, signToken } from '@/lib/auth';
 import {
   createActivityLog,
   getStoreState,
@@ -9,15 +9,17 @@ import {
   todayFrDate,
 } from '@/lib/db';
 import { checkEmailRateLimit, sendInviteEmail } from '@/lib/email';
+import { requireActor } from '@/lib/rbac';
 import type { PlatformUser, UserPlan } from '@/types/pulseadmin';
 
 export async function POST(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   try {
+    const state = await getStoreState();
+    const auth = requireActor(request, state, 'toggle_user_status');
+    if (auth.errorResponse) return auth.errorResponse;
+    const { actor } = auth;
+    const session = actor.session;
+
     const body = await request.json();
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -25,14 +27,19 @@ export async function POST(request: NextRequest) {
     const plan: UserPlan =
       body.plan === 'Team' || body.plan === 'Pro' || body.plan === 'Free' ? body.plan : 'Pro';
 
+    if (roleId === 'super_admin' && !actor.isSuperAdmin) {
+      return NextResponse.json(
+        { error: 'Seul un Super administrateur peut inviter un autre Super admin.' },
+        { status: 403 }
+      );
+    }
+
     if (!name || name.length > 120) {
       return NextResponse.json({ error: 'Veuillez saisir un nom complet valide.' }, { status: 400 });
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       return NextResponse.json({ error: 'Adresse e-mail invalide.' }, { status: 400 });
     }
-
-    const state = await getStoreState();
 
     if (state.users.some((u) => u.email.toLowerCase() === email)) {
       return NextResponse.json(

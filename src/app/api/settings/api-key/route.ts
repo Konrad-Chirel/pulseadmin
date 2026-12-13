@@ -1,15 +1,13 @@
 import crypto from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
+import { requireActor } from '@/lib/rbac';
 
 export async function POST(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
-    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
-  }
-
   const state = await getStoreState();
+  const auth = requireActor(request, state, 'edit_settings');
+  if (auth.errorResponse) return auth.errorResponse;
+  const session = auth.actor.session;
   const prevSuffix = state.settings.apiKeySuffix || '92f1';
   const rawKey = `sk_live_${crypto.randomBytes(18).toString('hex')}`;
   const nextSuffix = rawKey.slice(-4);

@@ -13,6 +13,7 @@ import {
   saveUserCredential,
   todayFrDate,
 } from '@/lib/db';
+import { hasAnyBackofficePermission, resolvePermissionsForRole } from '@/lib/rbac';
 import type { PlatformUser } from '@/types/pulseadmin';
 
 export const dynamic = 'force-dynamic';
@@ -175,11 +176,13 @@ export async function POST(request: NextRequest) {
           pendingApproval: true,
           message:
             'Compte créé ! Un administrateur doit valider votre accès avant votre première connexion.',
-          state: nextState,
         },
         { status: 201 }
       );
     }
+
+    const permissions = resolvePermissionsForRole(newUser.roleId, state.roles, false);
+    const hasBackofficeAccess = hasAnyBackofficePermission(permissions, false);
 
     const sessionData = {
       email: newUser.email,
@@ -192,8 +195,12 @@ export async function POST(request: NextRequest) {
       {
         success: true,
         pendingApproval: false,
-        admin: sessionData,
-        state: nextState,
+        admin: { ...sessionData, roleId: newUser.roleId },
+        permissions,
+        isSuperAdmin: false,
+        hasBackofficeAccess,
+        memberProfile: newUser,
+        state: hasBackofficeAccess ? nextState : undefined,
       },
       { status: 201 }
     );
