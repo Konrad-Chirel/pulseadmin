@@ -1,12 +1,31 @@
+import crypto from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
+  DEFAULT_DEMO_ADMIN_PASSWORD,
   DEFAULT_DEMO_SESSION,
   getOriginFromRequest,
   setSessionCookie,
   signToken,
+  verifyPassword,
 } from '@/lib/auth';
-import { createActivityLog, getStoreState, makeInitials, saveStoreState } from '@/lib/db';
+import {
+  createActivityLog,
+  getStoreState,
+  getUserCredential,
+  makeInitials,
+  nowTimeString,
+  saveStoreState,
+} from '@/lib/db';
 import { checkEmailRateLimit, sendMagicLinkEmail } from '@/lib/email';
+
+export const dynamic = 'force-dynamic';
+
+function timingSafeStringEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,43 +36,11 @@ export async function POST(request: NextRequest) {
     const method = typeof body.method === 'string' ? body.method : 'password';
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const state = await getStoreState();
-
-    // Google OAuth quick sign-in
-    if (method === 'google') {
-      if (!state.settings.authMethods.googleOAuth) {
-        return NextResponse.json(
-          { error: 'La connexion Google Workspace / OAuth est désactivée dans les paramètres.' },
-          { status: 403 }
-        );
-      }
-      const email = rawEmail && emailRegex.test(rawEmail) ? rawEmail : DEFAULT_DEMO_SESSION.email;
-      const sessionData = { ...DEFAULT_DEMO_SESSION, email };
-      const log = createActivityLog(sessionData, {
-        verb: "s'est connecté via",
-        targetName: 'Google Workspace / OAuth',
-        subtitle: `${email} · Session authentifiée (cookie HttpOnly)`,
-        category: 'Connexions',
-        changeFrom: 'Hors ligne',
-        changeTo: 'Connecté',
-        reason: 'Connexion au back-office PulseAdmin',
-      });
-      state.logs = [log, ...state.logs];
-      state.notifAllRead = false;
-      const nextState = await saveStoreState(state);
-
-      const res = NextResponse.json({
-        success: true,
-        admin: sessionData,
-        state: nextState,
-      });
-      setSessionCookie(res, sessionData, remember);
-      return res;
-    }
-
     if (!rawEmail || !emailRegex.test(rawEmail)) {
       return NextResponse.json({ error: 'Adresse e-mail invalide.' }, { status: 400 });
     }
+
+    const state = await getStoreState();
 
     // Magic Link flow: sends a REAL email containing a signed 15-minute link!
     if (method === 'magic') {
@@ -102,20 +89,93 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Email + Password sign-in
-    const minLen = state.settings.security.enforceStrongPassword ? 8 : 6;
-    if (password.length < minLen) {
+    // Classic Email + Password sign-in (verified against scrypt hash in PostgreSQL)
+    if (!state.settings.authMethods.emailPassword) {
       return NextResponse.json(
-        { error: `Le mot de passe doit contenir au moins ${minLen} caractères.` },
-        { status: 400 }
+        { error: 'La connexion par e-mail et mot de passe est désactivée dans les paramètres.' },
+        { status: 403 }
       );
     }
 
+    if (!password) {
+      return NextResponse.json({ error: 'Veuillez saisir votre mot de passe.' }, { status: 400 });
+    }
+
     const matchedUser = state.users.find((u) => u.email.toLowerCase() === rawEmail);
-    if (matchedUser && matchedUser.status === 'Suspendu') {
+    const isSeedAdmin = rawEmail === DEFAULT_DEMO_SESSION.email.toLowerCase();
+
+    if (matchedUser) {
+      if (matchedUser.status === 'Suspendu') {
+        return NextResponse.json(
+          { error: 'Ce compte est suspendu. Contactez un Super administrateur.' },
+          { status: 403 }
+        );
+      }
+      if (matchedUser.status === 'En attente') {
+        return NextResponse.json(
+          { error: "Votre compte est en attente de validation par un administrateur." },
+          { status: 403 }
+        );
+      }
+      if (matchedUser.status === 'Invité') {
+        return NextResponse.json(
+          { error: "Veuillez d'abord activer votre compte via le lien d'invitation reçu par e-mail." },
+          { status: 403 }
+        );
+      }
+    }
+
+    const credential = await getUserCredential(rawEmail);
+
+    if (credential?.passwordHash) {
+      const valid = verifyPassword(password, credential.passwordHash);
+      if (!valid) {
+        return NextResponse.json(
+          { error: 'Adresse e-mail ou mot de passe incorrect.' },
+          { status: 401 }
+        );
+      }
+    } else if (isSeedAdmin) {
+      if (!timingSafeStringEqual(password, DEFAULT_DEMO_ADMIN_PASSWORD)) {
+        return NextResponse.json(
+          { error: 'Adresse e-mail ou mot de passe incorrect.' },
+          { status: 401 }
+        );
+      }
+    } else if (credential?.provider === 'google') {
       return NextResponse.json(
-        { error: 'Ce compte est suspendu. Contactez un Super administrateur.' },
-        { status: 403 }
+        {
+          error:
+            'Ce compte est lié à Google. Cliquez sur « Continuer avec Google » ou utilisez « Mot de passe oublié » pour définir un mot de passe.',
+        },
+        { status: 401 }
+      );
+    } else {
+      return NextResponse.json(
+        { error: 'Adresse e-mail ou mot de passe incorrect.' },
+        { status: 401 }
+      );
+    }
+
+    const t = nowTimeString();
+    if (matchedUser) {
+      state.users = state.users.map((u) =>
+        u.id === matchedUser.id
+          ? {
+              ...u,
+              lastActive: "à l'instant",
+              lastActiveMinutes: 0,
+              sessionsMonth: u.sessionsMonth + 1,
+              recentEvents: [
+                {
+                  title: 'Connexion réussie (e-mail & mot de passe)',
+                  detail: 'Mot de passe vérifié · Session HttpOnly',
+                  time: `Aujourd'hui · ${t}`,
+                },
+                ...u.recentEvents,
+              ],
+            }
+          : u
       );
     }
 
@@ -134,11 +194,11 @@ export async function POST(request: NextRequest) {
     const log = createActivityLog(sessionData, {
       verb: "s'est connecté via",
       targetName: 'E-mail & mot de passe',
-      subtitle: `${rawEmail} · Session ${remember ? 'persistante' : 'temporaire'} (cookie HttpOnly)`,
+      subtitle: `${rawEmail} · Session ${remember ? 'persistante' : 'temporaire'} vérifiée`,
       category: 'Connexions',
       changeFrom: 'Hors ligne',
       changeTo: 'Connecté',
-      reason: 'Connexion au back-office PulseAdmin',
+      reason: 'Connexion authentifiée au back-office PulseAdmin',
     });
     state.logs = [log, ...state.logs];
     state.notifAllRead = false;

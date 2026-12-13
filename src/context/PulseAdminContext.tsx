@@ -42,6 +42,8 @@ export interface EmailApiResult {
 export interface ActionResponse {
   ok: boolean;
   error?: string;
+  message?: string;
+  pendingApproval?: boolean;
   emailResult?: EmailApiResult;
   acceptUrl?: string;
   magicUrl?: string;
@@ -53,6 +55,7 @@ interface PulseAdminContextValue {
   hydrated: boolean;
   isAuthenticated: boolean;
   emailConfigured: boolean;
+  googleOAuthConfigured: boolean;
   storageBackend: 'supabase' | 'file' | 'memory';
   admin: AdminProfile;
   users: PlatformUser[];
@@ -69,8 +72,14 @@ interface PulseAdminContextValue {
   setCommandOpen: (open: boolean) => void;
   login: (
     email?: string,
-    options?: { password?: string; remember?: boolean; method?: 'password' | 'google' | 'magic' }
+    options?: { password?: string; remember?: boolean; method?: 'password' | 'magic' }
   ) => Promise<ActionResponse>;
+  register: (payload: {
+    name: string;
+    email: string;
+    password: string;
+    remember?: boolean;
+  }) => Promise<ActionResponse>;
   logout: () => Promise<void>;
   requestAdminPasswordReset: (email: string) => Promise<ActionResponse>;
   pushToast: (message: string, options?: Omit<ToastMessage, 'id' | 'message'>) => void;
@@ -137,6 +146,7 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
   const [hydrated, setHydrated] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(true);
   const [emailConfigured, setEmailConfigured] = useState(false);
+  const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
   const [storageBackend, setStorageBackend] = useState<'supabase' | 'file' | 'memory'>('file');
   const [admin, setAdmin] = useState<AdminProfile>(DEFAULT_ADMIN);
   const [users, setUsers] = useState<PlatformUser[]>(INITIAL_USERS);
@@ -169,6 +179,7 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       if (data.state) applyServerState(data.state);
       if (data.meta) {
         setEmailConfigured(Boolean(data.meta.emailConfigured));
+        setGoogleOAuthConfigured(Boolean(data.meta.googleOAuthConfigured));
         if (data.meta.storageBackend) setStorageBackend(data.meta.storageBackend);
       }
     } catch {
@@ -230,15 +241,15 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
   const login = useCallback(
     async (
       email?: string,
-      options?: { password?: string; remember?: boolean; method?: 'password' | 'google' | 'magic' }
+      options?: { password?: string; remember?: boolean; method?: 'password' | 'magic' }
     ): Promise<ActionResponse> => {
       try {
         const res = await fetch('/api/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            email: email?.trim() || DEFAULT_ADMIN.email,
-            password: options?.password ?? 'PulseAdmin2026!',
+            email: email?.trim() || '',
+            password: options?.password ?? '',
             remember: options?.remember ?? true,
             method: options?.method ?? 'password',
           }),
@@ -260,6 +271,48 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
         return { ok: true };
       } catch {
         return { ok: false, error: 'Erreur réseau lors de la connexion.' };
+      }
+    },
+    [applyServerState]
+  );
+
+  const register = useCallback(
+    async (payload: {
+      name: string;
+      email: string;
+      password: string;
+      remember?: boolean;
+    }): Promise<ActionResponse> => {
+      try {
+        const res = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: payload.name.trim(),
+            email: payload.email.trim(),
+            password: payload.password,
+            remember: payload.remember ?? true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          return { ok: false, error: data.error || 'Inscription impossible.' };
+        }
+        if (data.state) applyServerState(data.state);
+        if (data.pendingApproval) {
+          return {
+            ok: true,
+            pendingApproval: true,
+            message:
+              data.message ||
+              'Compte créé ! Un administrateur doit valider votre accès avant votre première connexion.',
+          };
+        }
+        if (data.admin) setAdmin(data.admin);
+        setIsAuthenticated(true);
+        return { ok: true, pendingApproval: false };
+      } catch {
+        return { ok: false, error: "Erreur réseau lors de l'inscription." };
       }
     },
     [applyServerState]
@@ -829,6 +882,7 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       hydrated,
       isAuthenticated,
       emailConfigured,
+      googleOAuthConfigured,
       storageBackend,
       admin,
       users,
@@ -844,6 +898,7 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       commandOpen,
       setCommandOpen,
       login,
+      register,
       logout,
       requestAdminPasswordReset,
       pushToast,
@@ -875,6 +930,7 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       hydrated,
       isAuthenticated,
       emailConfigured,
+      googleOAuthConfigured,
       storageBackend,
       admin,
       users,
@@ -888,6 +944,7 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       inviteModalOpen,
       commandOpen,
       login,
+      register,
       logout,
       requestAdminPasswordReset,
       pushToast,

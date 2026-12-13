@@ -28,11 +28,22 @@ export interface PulseAdminStoreState {
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 const DATA_FILE = path.join(DATA_DIR, 'pulseadmin-db.json');
+const CREDENTIALS_FILE = path.join(DATA_DIR, 'pulseadmin-credentials.json');
 const WORKSPACE_ROW_ID = 'nova-learn-prod';
+
+export interface UserCredentialRecord {
+  email: string;
+  passwordHash: string | null;
+  provider: 'password' | 'google' | 'both' | string;
+  googleSub?: string | null;
+  updatedAt?: string;
+}
 
 declare global {
   // eslint-disable-next-line no-var
   var __pulseadminState: PulseAdminStoreState | undefined;
+  // eslint-disable-next-line no-var
+  var __pulseadminCredentials: Record<string, UserCredentialRecord> | undefined;
 }
 
 export function createSeedState(): PulseAdminStoreState {
@@ -246,6 +257,156 @@ export async function saveStoreState(next: PulseAdminStoreState): Promise<PulseA
 export async function resetStoreState(): Promise<PulseAdminStoreState> {
   const seed = createSeedState();
   return saveStoreState(seed);
+}
+
+function readLocalCredentials(): Record<string, UserCredentialRecord> {
+  if (globalThis.__pulseadminCredentials) {
+    return globalThis.__pulseadminCredentials;
+  }
+  try {
+    if (fs.existsSync(CREDENTIALS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(CREDENTIALS_FILE, 'utf8')) as Record<
+        string,
+        UserCredentialRecord
+      >;
+      if (parsed && typeof parsed === 'object') {
+        globalThis.__pulseadminCredentials = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore local read error
+  }
+  globalThis.__pulseadminCredentials = {};
+  return globalThis.__pulseadminCredentials;
+}
+
+function writeLocalCredentials(map: Record<string, UserCredentialRecord>): void {
+  globalThis.__pulseadminCredentials = map;
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(CREDENTIALS_FILE, JSON.stringify(map, null, 2), 'utf8');
+  } catch {
+    // Ignore on read-only serverless filesystems
+  }
+}
+
+export async function getUserCredential(email: string): Promise<UserCredentialRecord | null> {
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return null;
+
+  const cfg = getSupabaseServerConfig();
+  if (cfg) {
+    try {
+      if (cfg.mode === 'rpc' && cfg.dbSecret) {
+        const { data, error } = await cfg.client.rpc('pulse_get_credential', {
+          p_secret: cfg.dbSecret,
+          p_email: normalized,
+        });
+        if (!error && data && typeof data === 'object') {
+          return data as UserCredentialRecord;
+        }
+        if (error) {
+          console.error('[pulseadmin:db] Supabase credential read failed:', error.message);
+        }
+      } else if (cfg.mode === 'service_role') {
+        const { data, error } = await cfg.client
+          .schema('pulse_private')
+          .from('credentials')
+          .select('email, password_hash, provider, google_sub, updated_at')
+          .eq('email', normalized)
+          .maybeSingle();
+        if (!error && data) {
+          return {
+            email: data.email,
+            passwordHash: data.password_hash ?? null,
+            provider: data.provider ?? 'password',
+            googleSub: data.google_sub ?? null,
+            updatedAt: data.updated_at,
+          };
+        }
+      }
+    } catch (err) {
+      console.error('[pulseadmin:db] Supabase credential read exception:', err);
+    }
+  }
+
+  const localMap = readLocalCredentials();
+  return localMap[normalized] ?? null;
+}
+
+export async function saveUserCredential(input: {
+  email: string;
+  passwordHash?: string | null;
+  provider?: 'password' | 'google' | 'both';
+  googleSub?: string | null;
+}): Promise<boolean> {
+  const normalized = input.email.trim().toLowerCase();
+  if (!normalized) return false;
+
+  const provider = input.provider ?? 'password';
+  const passwordHash = input.passwordHash ?? null;
+  const googleSub = input.googleSub ?? null;
+
+  const cfg = getSupabaseServerConfig();
+  let savedRemote = false;
+
+  if (cfg) {
+    try {
+      if (cfg.mode === 'rpc' && cfg.dbSecret) {
+        const { error } = await cfg.client.rpc('pulse_upsert_credential', {
+          p_secret: cfg.dbSecret,
+          p_email: normalized,
+          p_password_hash: passwordHash,
+          p_provider: provider,
+          p_google_sub: googleSub,
+        });
+        if (error) {
+          console.error('[pulseadmin:db] Supabase credential write failed:', error.message);
+        } else {
+          savedRemote = true;
+        }
+      } else if (cfg.mode === 'service_role') {
+        const existing = await getUserCredential(normalized);
+        const mergedPassword = passwordHash ?? existing?.passwordHash ?? null;
+        const mergedSub = googleSub ?? existing?.googleSub ?? null;
+        const mergedProvider =
+          mergedPassword && mergedSub ? 'both' : provider || existing?.provider || 'password';
+        const { error } = await cfg.client
+          .schema('pulse_private')
+          .from('credentials')
+          .upsert({
+            email: normalized,
+            password_hash: mergedPassword,
+            provider: mergedProvider,
+            google_sub: mergedSub,
+            updated_at: new Date().toISOString(),
+          });
+        if (!error) savedRemote = true;
+      }
+    } catch (err) {
+      console.error('[pulseadmin:db] Supabase credential write exception:', err);
+    }
+  }
+
+  const localMap = readLocalCredentials();
+  const prev = localMap[normalized];
+  const mergedPassword = passwordHash ?? prev?.passwordHash ?? null;
+  const mergedSub = googleSub ?? prev?.googleSub ?? null;
+  const mergedProvider =
+    mergedPassword && mergedSub ? 'both' : provider || prev?.provider || 'password';
+  localMap[normalized] = {
+    email: normalized,
+    passwordHash: mergedPassword,
+    provider: mergedProvider,
+    googleSub: mergedSub,
+    updatedAt: new Date().toISOString(),
+  };
+  writeLocalCredentials(localMap);
+
+  return savedRemote || true;
 }
 
 export function makeInitials(name: string): string {

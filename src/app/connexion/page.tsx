@@ -1,36 +1,82 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Wand2 } from 'lucide-react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, Wand2 } from 'lucide-react';
 import { usePulseAdmin } from '@/context/PulseAdminContext';
 
-export default function ConnexionPage() {
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  google_disabled: 'La connexion Google OAuth est désactivée dans les paramètres de la plateforme.',
+  google_not_configured:
+    "Google OAuth est prêt côté serveur mais nécessite GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET dans les variables d'environnement.",
+  google_cancelled: 'Connexion Google annulée.',
+  google_state_invalid: 'Session OAuth expirée ou invalide. Veuillez réessayer.',
+  google_token_error: "Impossible d'échanger le jeton avec Google. Vérifiez votre configuration OAuth.",
+  google_profile_error: 'Impossible de récupérer le profil Google.',
+  google_email_unverified: "Votre adresse e-mail Google n'est pas vérifiée.",
+  account_suspended: 'Ce compte est suspendu. Contactez un Super administrateur.',
+  account_pending: 'Votre compte est en attente de validation par un administrateur.',
+  invite_only:
+    "Les inscriptions sont uniquement sur invitation. Demandez une invitation à un administrateur.",
+  domain_restricted: "Votre domaine e-mail n'est pas autorisé sur cet espace.",
+  google_failed: 'Erreur lors de la connexion avec Google. Veuillez réessayer.',
+};
+
+const OAUTH_INFO_MESSAGES: Record<string, string> = {
+  pending_approval:
+    'Compte Google créé ! Un administrateur doit valider votre accès avant votre première connexion.',
+};
+
+function ConnexionContent() {
   const router = useRouter();
-  const { login, requestAdminPasswordReset, settings } = usePulseAdmin();
-  const [email, setEmail] = useState('konrad@novalearn.fr');
-  const [password, setPassword] = useState('PulseAdmin2026!');
+  const searchParams = useSearchParams();
+  const { login, register, requestAdminPasswordReset, settings, googleOAuthConfigured } =
+    usePulseAdmin();
+
+  const [mode, setMode] = useState<'password' | 'register' | 'forgot' | 'magic'>('password');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
-  const [mode, setMode] = useState<'password' | 'forgot' | 'magic'>('password');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
   const [directActionUrl, setDirectActionUrl] = useState<string | null>(null);
 
+  useEffect(() => {
+    const errCode = searchParams.get('error');
+    const infoCode = searchParams.get('info');
+    if (errCode) {
+      setError(OAUTH_ERROR_MESSAGES[errCode] || 'Erreur de connexion.');
+      setInfoMsg('');
+    } else if (infoCode) {
+      setInfoMsg(OAUTH_INFO_MESSAGES[infoCode] || '');
+      setError('');
+    }
+  }, [searchParams]);
+
+  const switchMode = (nextMode: 'password' | 'register' | 'forgot' | 'magic') => {
+    setMode(nextMode);
+    setError('');
+    setInfoMsg('');
+    setDirectActionUrl(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setInfoMsg('');
     setDirectActionUrl(null);
+    setError('');
+
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Adresse e-mail invalide.');
       return;
     }
 
-    setSubmitting(true);
-    setError('');
-
     if (mode === 'forgot') {
+      setSubmitting(true);
       const res = await requestAdminPasswordReset(email);
       setSubmitting(false);
       if (!res.ok) {
@@ -50,6 +96,7 @@ export default function ConnexionPage() {
     }
 
     if (mode === 'magic') {
+      setSubmitting(true);
       const res = await login(email, { remember, method: 'magic' });
       setSubmitting(false);
       if (!res.ok) {
@@ -68,13 +115,52 @@ export default function ConnexionPage() {
       return;
     }
 
-    const minLen = settings.security.enforceStrongPassword ? 8 : 6;
-    if (password.length < minLen) {
+    if (mode === 'register') {
+      if (name.trim().length < 2) {
+        setError('Veuillez saisir votre nom complet (au moins 2 caractères).');
+        return;
+      }
+      const strong = settings.security.enforceStrongPassword;
+      const minLen = strong ? 8 : 6;
+      if (password.length < minLen) {
+        setError(`Le mot de passe doit contenir au moins ${minLen} caractères.`);
+        return;
+      }
+      if (strong && (!/[A-Za-zÀ-ÿ]/.test(password) || !/[\d\W_]/.test(password))) {
+        setError('Mot de passe trop faible : incluez au moins une lettre et un chiffre ou symbole.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Les deux mots de passe ne correspondent pas.');
+        return;
+      }
+
+      setSubmitting(true);
+      const res = await register({ name, email, password, remember });
       setSubmitting(false);
-      setError(`Le mot de passe doit contenir au moins ${minLen} caractères.`);
+      if (!res.ok) {
+        setError(res.error || "Impossible de créer le compte.");
+        return;
+      }
+      if (res.pendingApproval) {
+        setInfoMsg(
+          res.message ||
+            'Compte créé ! Un administrateur doit valider votre accès avant votre première connexion.'
+        );
+        setPassword('');
+        setConfirmPassword('');
+        return;
+      }
+      router.push('/');
       return;
     }
 
+    if (!password) {
+      setError('Veuillez saisir votre mot de passe.');
+      return;
+    }
+
+    setSubmitting(true);
     const res = await login(email, { password, remember, method: 'password' });
     setSubmitting(false);
     if (!res.ok) {
@@ -84,17 +170,25 @@ export default function ConnexionPage() {
     router.push('/');
   };
 
-  const handleGoogle = async () => {
-    setSubmitting(true);
+  const handleGoogle = () => {
     setError('');
-    const res = await login('konrad@novalearn.fr', { remember, method: 'google' });
-    setSubmitting(false);
-    if (!res.ok) {
-      setError(res.error || 'Connexion Google indisponible.');
+    setInfoMsg('');
+    if (!googleOAuthConfigured) {
+      setError(OAUTH_ERROR_MESSAGES.google_not_configured);
       return;
     }
-    router.push('/');
+    setSubmitting(true);
+    window.location.href = `/api/auth/google?remember=${remember ? '1' : '0'}`;
   };
+
+  const fillDemoAdmin = () => {
+    switchMode('password');
+    setEmail('konrad@novalearn.fr');
+    setPassword('PulseAdmin2026!');
+  };
+
+  const isAuthTab = mode === 'password' || mode === 'register';
+  const registrationClosed = mode === 'register' && settings.accessMode === 'invite';
 
   return (
     <div className="min-h-dvh flex flex-col lg:grid lg:grid-cols-2 bg-background text-ink">
@@ -176,46 +270,84 @@ export default function ConnexionPage() {
         </div>
       </aside>
 
-      {/* RIGHT 50%: Warm paper #F6F5F1 + centered white login card */}
+      {/* RIGHT 50%: Warm paper #F6F5F1 + centered white auth card */}
       <main className="flex-1 bg-background px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:p-10 flex flex-col items-center justify-center gap-5">
-        <div className="w-full max-w-[420px] bg-surface border border-border-hairline rounded-card p-5 sm:p-6 md:p-8 shadow-card flex flex-col gap-5">
-          <div className="flex flex-col gap-1">
-            {mode !== 'password' && (
+        <div className="w-full max-w-[430px] bg-surface border border-border-hairline rounded-card p-5 sm:p-6 md:p-8 shadow-card flex flex-col gap-5">
+          {isAuthTab && (
+            <div
+              role="tablist"
+              aria-label="Mode d'authentification"
+              className="grid grid-cols-2 p-1 rounded-control bg-surface-subtle border border-border-hairline"
+            >
               <button
                 type="button"
-                onClick={() => {
-                  setMode('password');
-                  setError('');
-                  setInfoMsg('');
-                }}
+                role="tab"
+                aria-selected={mode === 'password'}
+                onClick={() => switchMode('password')}
+                className={`h-9 rounded-[7px] text-[13px] font-semibold transition-all ${
+                  mode === 'password'
+                    ? 'bg-surface text-ink shadow-xs border border-border-hairline/80'
+                    : 'text-ink-secondary hover:text-ink'
+                }`}
+              >
+                Connexion
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'register'}
+                onClick={() => switchMode('register')}
+                className={`h-9 rounded-[7px] text-[13px] font-semibold transition-all ${
+                  mode === 'register'
+                    ? 'bg-surface text-ink shadow-xs border border-border-hairline/80'
+                    : 'text-ink-secondary hover:text-ink'
+                }`}
+              >
+                Créer un compte
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1">
+            {!isAuthTab && (
+              <button
+                type="button"
+                onClick={() => switchMode('password')}
                 className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-ink-secondary hover:text-ink w-fit mb-1"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>Retour à la connexion</span>
               </button>
             )}
-            <h2 className="text-[24px] leading-[1.25] font-bold tracking-[-0.015em] text-ink">
+            <h2 className="text-[22px] sm:text-[24px] leading-[1.25] font-bold tracking-[-0.015em] text-ink">
               {mode === 'forgot'
                 ? 'Mot de passe oublié'
                 : mode === 'magic'
                   ? 'Connexion par lien magique'
-                  : 'Connexion administrateur'}
+                  : mode === 'register'
+                    ? 'Créer votre compte'
+                    : 'Connexion'}
             </h2>
             <p className="text-[13px] text-ink-secondary">
               {mode === 'forgot'
-                ? 'Saisissez votre e-mail administrateur pour recevoir un lien sécurisé.'
+                ? 'Saisissez votre adresse e-mail pour recevoir un lien sécurisé.'
                 : mode === 'magic'
                   ? `Connexion sans mot de passe à l'espace ${settings.productName}.`
-                  : `Accès réservé à l'équipe ${settings.productName}.`}
+                  : mode === 'register'
+                    ? settings.accessMode === 'manual'
+                      ? `Inscription à ${settings.productName} (validation administrateur requise).`
+                      : `Rejoignez l'espace ${settings.productName} en quelques secondes.`
+                    : `Accédez à votre espace ${settings.productName}.`}
             </p>
           </div>
 
-          {mode === 'password' && settings.authMethods.googleOAuth && (
+          {isAuthTab && settings.authMethods.googleOAuth && !registrationClosed && (
             <>
               <button
                 type="button"
                 onClick={handleGoogle}
-                className="w-full h-[42px] px-4 rounded-control bg-surface border border-border-strong text-[13px] font-semibold text-ink hover:bg-surface-subtle transition-colors flex items-center justify-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                disabled={submitting}
+                className="w-full h-[42px] px-4 rounded-control bg-surface border border-border-strong text-[13px] font-semibold text-ink hover:bg-surface-subtle transition-colors flex items-center justify-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:opacity-60"
               >
                 <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path
@@ -235,7 +367,9 @@ export default function ConnexionPage() {
                     d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.37 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
                   />
                 </svg>
-                <span>Continuer avec Google</span>
+                <span>
+                  {mode === 'register' ? "S'inscrire avec Google" : 'Continuer avec Google'}
+                </span>
               </button>
 
               <div className="relative flex items-center">
@@ -246,142 +380,235 @@ export default function ConnexionPage() {
             </>
           )}
 
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="login-email" className="text-[12px] font-semibold text-ink">
-                Adresse e-mail
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(e.target.value);
-                  setError('');
-                }}
-                required
-                className={`w-full h-[42px] px-3 rounded-control bg-surface border text-[14px] text-ink focus:outline-none focus:ring-2 transition-colors ${
-                  error.includes('e-mail')
-                    ? 'border-danger focus:border-danger focus:ring-danger/20'
-                    : 'border-border-hairline focus:border-primary focus:ring-primary/20'
-                }`}
-              />
+          {registrationClosed ? (
+            <div className="rounded-control bg-surface-subtle border border-border-hairline p-4 flex flex-col gap-2">
+              <p className="text-[13px] font-semibold text-ink">
+                Inscriptions sur invitation uniquement
+              </p>
+              <p className="text-[13px] text-ink-secondary leading-relaxed">
+                L&apos;administrateur a restreint la création de compte. Utilisez le lien reçu par
+                e-mail d&apos;invitation ou connectez-vous avec un compte existant.
+              </p>
+              <button
+                type="button"
+                onClick={() => switchMode('password')}
+                className="mt-1 text-[13px] font-semibold text-primary hover:underline w-fit"
+              >
+                Revenir à la connexion →
+              </button>
             </div>
-
-            {mode === 'password' && (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="login-password" className="text-[12px] font-semibold text-ink">
-                  Mot de passe
-                </label>
-                <div className="relative flex items-center">
+          ) : (
+            <form onSubmit={handleSubmit} className="flex flex-col gap-3.5" noValidate>
+              {mode === 'register' && (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="register-name" className="text-[12px] font-semibold text-ink">
+                    Nom complet
+                  </label>
                   <input
-                    id="login-password"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
+                    id="register-name"
+                    type="text"
+                    autoComplete="name"
+                    placeholder="Ex. : Camille Laurent"
+                    value={name}
                     onChange={(e) => {
-                      setPassword(e.target.value);
+                      setName(e.target.value);
                       setError('');
                     }}
                     required
-                    className="w-full h-[42px] pl-3 pr-11 rounded-control bg-surface border border-border-hairline text-[14px] text-ink focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-colors"
+                    className="w-full h-[42px] px-3 rounded-control bg-surface border border-border-hairline text-[14px] text-ink placeholder:text-ink-secondary/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-colors"
                   />
+                </div>
+              )}
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="login-email" className="text-[12px] font-semibold text-ink">
+                  Adresse e-mail
+                </label>
+                <input
+                  id="login-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="vous@entreprise.fr"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setError('');
+                  }}
+                  required
+                  className={`w-full h-[42px] px-3 rounded-control bg-surface border text-[14px] text-ink placeholder:text-ink-secondary/60 focus:outline-none focus:ring-2 transition-colors ${
+                    error.toLowerCase().includes('e-mail')
+                      ? 'border-danger focus:border-danger focus:ring-danger/20'
+                      : 'border-border-hairline focus:border-primary focus:ring-primary/20'
+                  }`}
+                />
+              </div>
+
+              {(mode === 'password' || mode === 'register') && (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="login-password" className="text-[12px] font-semibold text-ink">
+                    Mot de passe
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      id="login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                      placeholder={
+                        mode === 'register'
+                          ? settings.security.enforceStrongPassword
+                            ? '8 caractères min. (lettre + chiffre)'
+                            : '6 caractères minimum'
+                          : 'Votre mot de passe'
+                      }
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        setError('');
+                      }}
+                      required
+                      className="w-full h-[42px] pl-3 pr-11 rounded-control bg-surface border border-border-hairline text-[14px] text-ink placeholder:text-ink-secondary/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((p) => !p)}
+                      aria-label="Afficher ou masquer le mot de passe"
+                      className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-control text-ink-secondary hover:text-ink hover:bg-surface-subtle transition-colors"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" strokeWidth={1.5} />
+                      ) : (
+                        <Eye className="w-4 h-4" strokeWidth={1.5} />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {mode === 'register' && (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="register-confirm" className="text-[12px] font-semibold text-ink">
+                    Confirmer le mot de passe
+                  </label>
+                  <input
+                    id="register-confirm"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="Ressaisissez votre mot de passe"
+                    value={confirmPassword}
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      setError('');
+                    }}
+                    required
+                    className="w-full h-[42px] px-3 rounded-control bg-surface border border-border-hairline text-[14px] text-ink placeholder:text-ink-secondary/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 transition-colors"
+                  />
+                </div>
+              )}
+
+              {error && (
+                <p className="text-[13px] font-medium text-danger bg-danger-container px-3 py-2.5 rounded-control leading-snug">
+                  {error}
+                </p>
+              )}
+              {infoMsg && (
+                <div className="text-[13px] font-medium text-on-primary-wash bg-primary-wash px-3 py-2.5 rounded-control flex flex-col gap-2 leading-snug">
+                  <span>{infoMsg}</span>
+                  {directActionUrl && (
+                    <a
+                      href={directActionUrl}
+                      className="inline-flex items-center gap-1 text-[12px] font-bold text-primary underline w-fit"
+                    >
+                      <span>Ouvrir le lien sécurisé →</span>
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {mode === 'password' && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-0.5">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.target.checked)}
+                      className="w-4 h-4 rounded-[4px] border-border-strong accent-primary"
+                    />
+                    <span className="text-[13px] text-ink-secondary">Se souvenir de moi</span>
+                  </label>
+
                   <button
                     type="button"
-                    onClick={() => setShowPassword((p) => !p)}
-                    aria-label="Afficher ou masquer le mot de passe"
-                    className="absolute right-2 inline-flex items-center justify-center w-8 h-8 rounded-control text-ink-secondary hover:text-ink hover:bg-surface-subtle transition-colors"
+                    onClick={() => switchMode('forgot')}
+                    className="text-[13px] font-semibold text-primary hover:underline"
                   >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" strokeWidth={1.5} />
-                    ) : (
-                      <Eye className="w-4 h-4" strokeWidth={1.5} />
-                    )}
+                    Mot de passe oublié ?
                   </button>
                 </div>
-              </div>
-            )}
+              )}
 
-            {error && (
-              <p className="text-[13px] font-medium text-danger bg-danger-container px-3 py-2 rounded-control">
-                {error}
-              </p>
-            )}
-            {infoMsg && (
-              <div className="text-[13px] font-medium text-on-primary-wash bg-primary-wash px-3 py-2.5 rounded-control flex flex-col gap-2">
-                <span>{infoMsg}</span>
-                {directActionUrl && (
-                  <a
-                    href={directActionUrl}
-                    className="inline-flex items-center gap-1 text-[12px] font-bold text-primary underline w-fit"
-                  >
-                    <span>Ouvrir le lien sécurisé →</span>
-                  </a>
-                )}
-              </div>
-            )}
+              <button
+                type="submit"
+                disabled={submitting}
+                className="mt-1 w-full h-[42px] px-4 rounded-control bg-primary text-on-primary text-[14px] font-semibold border-b border-primary-hover hover:bg-primary-hover active:bg-primary-pressed active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface flex items-center justify-center gap-2 disabled:opacity-60"
+              >
+                <span>
+                  {submitting
+                    ? 'Traitement…'
+                    : mode === 'forgot'
+                      ? 'Envoyer le lien de réinitialisation'
+                      : mode === 'magic'
+                        ? 'Envoyer le lien magique'
+                        : mode === 'register'
+                          ? 'Créer mon compte'
+                          : 'Se connecter'}
+                </span>
+                <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
+              </button>
 
-            {mode === 'password' && (
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-0.5">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={remember}
-                    onChange={(e) => setRemember(e.target.checked)}
-                    className="w-4 h-4 rounded-[4px] border-border-strong accent-primary"
-                  />
-                  <span className="text-[13px] text-ink-secondary">Se souvenir de moi</span>
-                </label>
-
+              {mode === 'password' && settings.authMethods.magicLink && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setMode('forgot');
-                    setError('');
-                    setInfoMsg('');
-                  }}
-                  className="text-[13px] font-semibold text-primary hover:underline"
+                  onClick={() => switchMode('magic')}
+                  className="w-full h-10 px-4 rounded-control bg-surface-subtle border border-border-hairline text-[13px] font-semibold text-ink hover:bg-surface hover:border-border-hover transition-colors inline-flex items-center justify-center gap-2"
                 >
-                  Mot de passe oublié ?
+                  <Wand2 className="w-4 h-4 text-primary" />
+                  <span>Se connecter avec un lien magique</span>
                 </button>
-              </div>
-            )}
+              )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="mt-1 w-full h-[42px] px-4 rounded-control bg-primary text-on-primary text-[14px] font-semibold border-b border-primary-hover hover:bg-primary-hover active:bg-primary-pressed active:scale-[0.99] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              <span>
-                {submitting
-                  ? 'Traitement…'
-                  : mode === 'forgot'
-                    ? 'Envoyer le lien de réinitialisation'
-                    : mode === 'magic'
-                      ? 'Envoyer le lien magique'
-                      : 'Se connecter'}
-              </span>
-              <ArrowRight className="w-4 h-4" strokeWidth={1.75} />
-            </button>
-
-            {mode === 'password' && settings.authMethods.magicLink && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('magic');
-                  setError('');
-                  setInfoMsg('');
-                }}
-                className="w-full h-10 px-4 rounded-control bg-surface-subtle border border-border-hairline text-[13px] font-semibold text-ink hover:bg-surface hover:border-border-hover transition-colors inline-flex items-center justify-center gap-2"
-              >
-                <Wand2 className="w-4 h-4 text-primary" />
-                <span>Se connecter avec un lien magique</span>
-              </button>
-            )}
-          </form>
+              {mode === 'password' && (
+                <div className="pt-2 border-t border-border-hairline flex items-center justify-between gap-2">
+                  <span className="text-[12px] text-ink-secondary">Accès démo Super admin</span>
+                  <button
+                    type="button"
+                    onClick={fillDemoAdmin}
+                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary hover:underline"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Pré-remplir</span>
+                  </button>
+                </div>
+              )}
+            </form>
+          )}
         </div>
 
         <p className="text-[13px] text-ink-secondary">Accès protégé · PulseAdmin v2.4</p>
       </main>
     </div>
+  );
+}
+
+export default function ConnexionPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-dvh bg-background flex items-center justify-center text-[13px] text-ink-secondary">
+          Chargement…
+        </div>
+      }
+    >
+      <ConnexionContent />
+    </Suspense>
   );
 }

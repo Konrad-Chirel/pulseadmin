@@ -171,3 +171,113 @@ revoke all on function public.pulse_get_workspace_state(text, text) from public;
 revoke all on function public.pulse_set_workspace_state(text, text, jsonb) from public;
 grant execute on function public.pulse_get_workspace_state(text, text) to anon, authenticated, service_role;
 grant execute on function public.pulse_set_workspace_state(text, text, jsonb) to anon, authenticated, service_role;
+
+-- Identifiants hachés (scrypt) et liaisons Google OAuth — stockés dans le schéma privé
+create table if not exists pulse_private.credentials (
+  email text primary key,
+  password_hash text,
+  provider text not null default 'password',
+  google_sub text,
+  updated_at timestamptz not null default now()
+);
+
+alter table pulse_private.credentials enable row level security;
+revoke all on table pulse_private.credentials from public, anon, authenticated;
+
+create or replace function public.pulse_get_credential(
+  p_secret text,
+  p_email text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_expected text;
+  v_given text;
+  v_row jsonb;
+begin
+  select value_sha256 into v_expected
+  from pulse_private.config
+  where key = 'api_secret';
+
+  v_given := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(coalesce(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  if v_expected is null or v_given is distinct from v_expected then
+    raise exception 'unauthorized' using errcode = '42501';
+  end if;
+
+  select jsonb_build_object(
+    'email', c.email,
+    'passwordHash', c.password_hash,
+    'provider', c.provider,
+    'googleSub', c.google_sub,
+    'updatedAt', c.updated_at
+  )
+  into v_row
+  from pulse_private.credentials c
+  where c.email = lower(trim(p_email));
+
+  return v_row;
+end;
+$$;
+
+create or replace function public.pulse_upsert_credential(
+  p_secret text,
+  p_email text,
+  p_password_hash text,
+  p_provider text default 'password',
+  p_google_sub text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_expected text;
+  v_given text;
+begin
+  select value_sha256 into v_expected
+  from pulse_private.config
+  where key = 'api_secret';
+
+  v_given := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(coalesce(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  if v_expected is null or v_given is distinct from v_expected then
+    raise exception 'unauthorized' using errcode = '42501';
+  end if;
+
+  insert into pulse_private.credentials (email, password_hash, provider, google_sub, updated_at)
+  values (
+    lower(trim(p_email)),
+    p_password_hash,
+    coalesce(nullif(trim(p_provider), ''), 'password'),
+    p_google_sub,
+    now()
+  )
+  on conflict (email) do update
+    set password_hash = coalesce(excluded.password_hash, pulse_private.credentials.password_hash),
+        provider = case
+          when excluded.provider = 'google' and pulse_private.credentials.password_hash is not null then 'both'
+          when excluded.provider = 'password' and pulse_private.credentials.google_sub is not null then 'both'
+          else excluded.provider
+        end,
+        google_sub = coalesce(excluded.google_sub, pulse_private.credentials.google_sub),
+        updated_at = now();
+
+  return true;
+end;
+$$;
+
+revoke all on function public.pulse_get_credential(text, text) from public;
+revoke all on function public.pulse_upsert_credential(text, text, text, text, text) from public;
+grant execute on function public.pulse_get_credential(text, text) to anon, authenticated, service_role;
+grant execute on function public.pulse_upsert_credential(text, text, text, text, text) to anon, authenticated, service_role;

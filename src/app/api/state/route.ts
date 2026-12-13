@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getSessionFromRequest } from '@/lib/auth';
+import { getSessionFromRequest, isGoogleOAuthConfigured } from '@/lib/auth';
 import { getStorageBackendLabel, getStoreState } from '@/lib/db';
 import { isEmailConfigured } from '@/lib/email';
 
@@ -22,6 +22,7 @@ export async function GET(request: NextRequest) {
     state,
     meta: {
       emailConfigured: isEmailConfigured(),
+      googleOAuthConfigured: isGoogleOAuthConfigured(),
       storageBackend: getStorageBackendLabel(),
     },
   });

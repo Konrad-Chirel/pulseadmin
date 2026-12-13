@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { verifyToken, type InviteTokenPayload } from '@/lib/auth';
-import { createActivityLog, getStoreState, nowTimeString, saveStoreState } from '@/lib/db';
+import { hashPassword, verifyToken, type InviteTokenPayload } from '@/lib/auth';
+import {
+  createActivityLog,
+  getStoreState,
+  nowTimeString,
+  saveStoreState,
+  saveUserCredential,
+} from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +56,13 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    const passwordHash = hashPassword(password);
+    await saveUserCredential({
+      email: payload.email,
+      passwordHash,
+      provider: 'password',
+    });
 
     const t = nowTimeString();
     state.users = state.users.map((u) =>
