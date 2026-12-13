@@ -267,8 +267,12 @@ export async function getStoreState(): Promise<PulseAdminStoreState> {
 
 export async function saveStoreState(next: PulseAdminStoreState): Promise<PulseAdminStoreState> {
   const normalized = normalizeState(next);
-  globalThis.__pulseadminState = normalized;
+  const hasSupabase = Boolean(getSupabaseServerConfig());
   const savedRemote = await writeToSupabase(normalized);
+  if (hasSupabase && !savedRemote && process.env.NODE_ENV === 'production') {
+    throw new Error('Database write failed.');
+  }
+  globalThis.__pulseadminState = normalized;
   if (!savedRemote) {
     writeToFile(normalized);
   }

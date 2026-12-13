@@ -52,6 +52,7 @@ export async function POST(
             ? {
                 ...u,
                 status: 'Suspendu',
+                sessionVersion: (u.sessionVersion ?? 0) + 1,
                 recentEvents: [
                   {
                     title: `Compte suspendu par ${session.name}`,

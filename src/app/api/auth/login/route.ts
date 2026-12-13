@@ -132,11 +132,6 @@ export async function POST(request: NextRequest) {
         success: true,
         magicSent: true,
         message: GENERIC_MAGIC_MESSAGE,
-        emailResult: {
-          delivered: emailResult.delivered,
-          provider: emailResult.provider,
-          warning: emailResult.delivered ? undefined : emailResult.warning,
-        },
       });
     }
 

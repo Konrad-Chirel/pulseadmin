@@ -86,41 +86,53 @@ export async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { id } = await context.params;
-  const state = await getStoreState();
-  const auth = requireActor(request, state, 'super_admin');
-  if (auth.errorResponse) return auth.errorResponse;
-  const { actor } = auth;
-  const session = actor.session;
+  try {
+    const { id } = await context.params;
+    const state = await getStoreState();
+    const auth = requireActor(request, state, 'super_admin');
+    if (auth.errorResponse) return auth.errorResponse;
+    const { actor } = auth;
+    const session = actor.session;
 
-  const target = state.roles.find((r) => r.id === id);
+    const target = state.roles.find((r) => r.id === id);
 
-  if (!target) {
-    return NextResponse.json({ error: 'Rôle introuvable.' }, { status: 404 });
+    if (!target) {
+      return NextResponse.json({ error: 'Rôle introuvable.' }, { status: 404 });
+    }
+    if (target.isSystem || target.isDefault) {
+      return NextResponse.json(
+        { error: 'Ce rôle protégé ne peut pas être supprimé.' },
+        { status: 403 }
+      );
+    }
+
+    state.roles = state.roles.filter((r) => r.id !== id);
+    state.users = state.users.map((u) =>
+      u.roleId === id
+        ? { ...u, roleId: 'user', roleLabel: 'Utilisateur', sessionVersion: (u.sessionVersion ?? 0) + 1 }
+        : u
+    );
+    const log = createActivityLog(session, {
+      verb: 'a supprimé le rôle',
+      targetName: target.name,
+      subtitle: 'Membres réassignés au rôle Utilisateur',
+      category: 'Rôles',
+      changeFrom: target.name,
+      changeTo: 'Supprimé',
+    });
+    state.logs = [log, ...state.logs];
+    state.notifAllRead = false;
+    const nextState = await saveStoreState(state);
+
+    return NextResponse.json({
+      success: true,
+      deletedName: target.name,
+      state: scopeStateForActor(nextState, actor),
+    });
+  } catch {
+    return NextResponse.json(
+      { error: 'Service temporairement indisponible.' },
+      { status: 503 }
+    );
   }
-  if (target.isSystem || target.isDefault) {
-    return NextResponse.json({ error: 'Ce rôle protégé ne peut pas être supprimé.' }, { status: 403 });
-  }
-
-  state.roles = state.roles.filter((r) => r.id !== id);
-  state.users = state.users.map((u) =>
-    u.roleId === id ? { ...u, roleId: 'user', roleLabel: 'Utilisateur' } : u
-  );
-  const log = createActivityLog(session, {
-    verb: 'a supprimé le rôle',
-    targetName: target.name,
-    subtitle: 'Membres réassignés au rôle Utilisateur',
-    category: 'Rôles',
-    changeFrom: target.name,
-    changeTo: 'Supprimé',
-  });
-  state.logs = [log, ...state.logs];
-  state.notifAllRead = false;
-  const nextState = await saveStoreState(state);
-
-  return NextResponse.json({
-    success: true,
-    deletedName: target.name,
-    state: scopeStateForActor(nextState, actor),
-  });
 }

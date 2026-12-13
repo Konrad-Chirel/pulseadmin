@@ -92,11 +92,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       message: GENERIC_RESET_MESSAGE,
-      emailResult: {
-        delivered: emailResult.delivered,
-        provider: emailResult.provider,
-        warning: emailResult.delivered ? undefined : emailResult.warning,
-      },
     });
   } catch {
     return NextResponse.json(
