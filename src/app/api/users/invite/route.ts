@@ -1,0 +1,148 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { getOriginFromRequest, getSessionFromRequest, signToken } from '@/lib/auth';
+import {
+  createActivityLog,
+  getStoreState,
+  makeInitials,
+  nowTimeString,
+  saveStoreState,
+  todayFrDate,
+} from '@/lib/db';
+import { checkEmailRateLimit, sendInviteEmail } from '@/lib/email';
+import type { PlatformUser, UserPlan } from '@/types/pulseadmin';
+
+export async function POST(request: NextRequest) {
+  const session = getSessionFromRequest(request);
+  if (!session) {
+    return NextResponse.json({ error: 'Authentification administrateur requise.' }, { status: 401 });
+  }
+
+  try {
+    const body = await request.json();
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const roleId = typeof body.roleId === 'string' ? body.roleId : 'user';
+    const plan: UserPlan =
+      body.plan === 'Team' || body.plan === 'Pro' || body.plan === 'Free' ? body.plan : 'Pro';
+
+    if (!name || name.length > 120) {
+      return NextResponse.json({ error: 'Veuillez saisir un nom complet valide.' }, { status: 400 });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return NextResponse.json({ error: 'Adresse e-mail invalide.' }, { status: 400 });
+    }
+
+    const state = await getStoreState();
+
+    if (state.users.some((u) => u.email.toLowerCase() === email)) {
+      return NextResponse.json(
+        { error: 'Un compte existe déjà avec cette adresse e-mail.' },
+        { status: 409 }
+      );
+    }
+
+    if (state.settings.restrictDomains && state.settings.allowedDomains.length > 0) {
+      const allowed = state.settings.allowedDomains.some((d) => email.endsWith(d.toLowerCase()));
+      if (!allowed) {
+        return NextResponse.json(
+          {
+            error: `Domaine non autorisé. Domaines acceptés : ${state.settings.allowedDomains.join(', ')}.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    if (!checkEmailRateLimit(`invite:${session.email}`)) {
+      return NextResponse.json(
+        { error: "Trop d'invitations envoyées. Patientez une minute." },
+        { status: 429 }
+      );
+    }
+
+    const role = state.roles.find((r) => r.id === roleId) || state.roles[state.roles.length - 1];
+    const userId = `usr_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 6)}`;
+
+    const inviteToken = signToken(
+      {
+        kind: 'invite',
+        userId,
+        email,
+        name,
+        roleLabel: role.name,
+        plan,
+      },
+      7 * 24 * 60 * 60
+    );
+    const origin = getOriginFromRequest(request);
+    const acceptUrl = `${origin}/invitation?token=${encodeURIComponent(inviteToken)}`;
+
+    const emailResult = await sendInviteEmail({
+      to: email,
+      name,
+      roleName: role.name,
+      plan,
+      productName: state.settings.productName,
+      inviterName: session.name,
+      acceptUrl,
+    });
+
+    const newUser: PlatformUser = {
+      id: userId,
+      name,
+      initials: makeInitials(name),
+      email,
+      roleId: role.id,
+      roleLabel: role.name,
+      status: 'Invité',
+      plan,
+      registeredAt: todayFrDate(),
+      registeredIso: new Date().toISOString().slice(0, 10),
+      lastActive: 'Jamais',
+      lastActiveMinutes: 999999,
+      country: 'France',
+      device: emailResult.delivered ? 'E-mail envoyé (Resend)' : 'Invitation en attente',
+      sessionsMonth: 0,
+      completedCourses: 0,
+      supportTickets: 0,
+      recentEvents: [
+        {
+          title: `Invitation envoyée par ${session.name}`,
+          detail: emailResult.delivered
+            ? `E-mail transmis via Resend · Rôle ${role.name} · Plan ${plan}`
+            : `Rôle : ${role.name} · Plan ${plan}${emailResult.warning ? ` (${emailResult.warning})` : ''}`,
+          time: `Aujourd'hui · ${nowTimeString()}`,
+        },
+      ],
+    };
+
+    const log = createActivityLog(session, {
+      verb: 'a invité',
+      targetName: newUser.name,
+      subtitle: `${newUser.email} · Rôle ${role.name} · Plan ${plan}${
+        emailResult.delivered ? ' · E-mail envoyé' : ''
+      }`,
+      category: 'Comptes',
+      changeFrom: 'Aucun compte',
+      changeTo: 'Invité',
+      reason: emailResult.delivered
+        ? 'Invitation envoyée par e-mail (Resend)'
+        : 'Compte invité créé (lien d’activation généré)',
+    });
+
+    state.users = [newUser, ...state.users];
+    state.logs = [log, ...state.logs];
+    state.notifAllRead = false;
+    const nextState = await saveStoreState(state);
+
+    return NextResponse.json({
+      success: true,
+      user: newUser,
+      acceptUrl,
+      emailResult,
+      state: nextState,
+    });
+  } catch {
+    return NextResponse.json({ error: "Impossible d'envoyer l'invitation." }, { status: 400 });
+  }
+}

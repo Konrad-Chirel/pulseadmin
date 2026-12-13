@@ -1,0 +1,168 @@
+import crypto from 'crypto';
+import type { NextRequest, NextResponse } from 'next/server';
+
+export const SESSION_COOKIE_NAME = 'pulseadmin_session';
+export const LOGGED_OUT_COOKIE_NAME = 'pulseadmin_logged_out';
+
+export interface SessionPayload {
+  email: string;
+  name: string;
+  initials: string;
+  role: string;
+  exp: number;
+}
+
+export interface InviteTokenPayload {
+  kind: 'invite';
+  userId: string;
+  email: string;
+  name: string;
+  roleLabel: string;
+  plan: string;
+  exp: number;
+}
+
+export interface ResetTokenPayload {
+  kind: 'reset';
+  email: string;
+  userId?: string;
+  exp: number;
+}
+
+export interface MagicLinkTokenPayload {
+  kind: 'magic';
+  email: string;
+  exp: number;
+}
+
+function getSecret(): string {
+  return (
+    process.env.AUTH_SECRET ||
+    process.env.NEXTAUTH_SECRET ||
+    'pulseadmin-local-dev-secret-change-in-production'
+  );
+}
+
+function base64UrlEncode(input: Buffer | string): string {
+  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : input;
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlDecode(input: string): string {
+  const padLen = (4 - (input.length % 4)) % 4;
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat(padLen);
+  return Buffer.from(padded, 'base64').toString('utf8');
+}
+
+function hmacSign(data: string): string {
+  return base64UrlEncode(crypto.createHmac('sha256', getSecret()).update(data).digest());
+}
+
+export function signToken<T extends Record<string, unknown>>(
+  payload: T,
+  ttlSeconds: number
+): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const body = base64UrlEncode(JSON.stringify({ ...payload, exp }));
+  const sig = hmacSign(body);
+  return `${body}.${sig}`;
+}
+
+export function verifyToken<T extends { exp: number }>(token: string | undefined | null): T | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expected = hmacSign(body);
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expected, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(base64UrlDecode(body)) as T;
+    if (!parsed || typeof parsed.exp !== 'number') return null;
+    if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export const DEFAULT_DEMO_SESSION: Omit<SessionPayload, 'exp'> = {
+  email: 'konrad@novalearn.fr',
+  name: 'Konrad B.',
+  initials: 'KB',
+  role: 'Super admin',
+};
+
+export function getSessionFromRequest(request: NextRequest): SessionPayload | null {
+  const raw = request.cookies.get(SESSION_COOKIE_NAME)?.value;
+  if (raw) {
+    const verified = verifyToken<SessionPayload>(raw);
+    if (verified) return verified;
+  }
+  const loggedOut = request.cookies.get(LOGGED_OUT_COOKIE_NAME)?.value === '1';
+  if (loggedOut) return null;
+
+  // Seamless portfolio demo access on initial visit until the user explicitly logs out
+  return {
+    ...DEFAULT_DEMO_SESSION,
+    exp: Math.floor(Date.now() / 1000) + 86400,
+  };
+}
+
+export function setSessionCookie(
+  response: NextResponse,
+  session: Omit<SessionPayload, 'exp'>,
+  remember = true
+): void {
+  const ttl = remember ? 60 * 60 * 24 * 7 : 60 * 60 * 12;
+  const token = signToken(session, ttl);
+  const isProd = process.env.NODE_ENV === 'production';
+
+  response.cookies.set(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isProd,
+    path: '/',
+    ...(remember ? { maxAge: ttl } : {}),
+  });
+  response.cookies.set(LOGGED_OUT_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isProd,
+    path: '/',
+    maxAge: 0,
+  });
+}
+
+export function clearSessionCookie(response: NextResponse): void {
+  const isProd = process.env.NODE_ENV === 'production';
+  response.cookies.set(SESSION_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isProd,
+    path: '/',
+    maxAge: 0,
+  });
+  response.cookies.set(LOGGED_OUT_COOKIE_NAME, '1', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isProd,
+    path: '/',
+    maxAge: 60 * 60 * 24 * 30,
+  });
+}
+
+export function getOriginFromRequest(request: NextRequest): string {
+  const envUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (envUrl) return envUrl.replace(/\/+$/, '');
+  const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3005';
+  const proto =
+    request.headers.get('x-forwarded-proto') ||
+    (host.startsWith('localhost') || host.startsWith('127.') || host.startsWith('192.168.')
+      ? 'http'
+      : 'https');
+  return `${proto}://${host}`;
+}

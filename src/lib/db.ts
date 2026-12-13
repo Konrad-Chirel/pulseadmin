@@ -1,0 +1,243 @@
+import fs from 'fs';
+import path from 'path';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import {
+  INITIAL_ALERTS,
+  INITIAL_LOGS,
+  INITIAL_ROLES,
+  INITIAL_SETTINGS,
+  INITIAL_USERS,
+} from '@/data/seedData';
+import type {
+  ActivityLog,
+  LogCategory,
+  PlatformSettings,
+  PlatformUser,
+  RoleItem,
+  SecurityAlert,
+} from '@/types/pulseadmin';
+
+export interface PulseAdminStoreState {
+  users: PlatformUser[];
+  roles: RoleItem[];
+  logs: ActivityLog[];
+  alerts: SecurityAlert[];
+  settings: PlatformSettings;
+  notifAllRead: boolean;
+}
+
+const DATA_DIR = path.join(process.cwd(), 'data');
+const DATA_FILE = path.join(DATA_DIR, 'pulseadmin-db.json');
+const WORKSPACE_ROW_ID = 'nova-learn-prod';
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __pulseadminState: PulseAdminStoreState | undefined;
+}
+
+export function createSeedState(): PulseAdminStoreState {
+  return {
+    users: structuredClone(INITIAL_USERS),
+    roles: structuredClone(INITIAL_ROLES),
+    logs: structuredClone(INITIAL_LOGS),
+    alerts: structuredClone(INITIAL_ALERTS),
+    settings: structuredClone(INITIAL_SETTINGS),
+    notifAllRead: false,
+  };
+}
+
+function getSupabaseServerClient(): SupabaseClient | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key =
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+  if (!url || !key) return null;
+  return createClient(url, key, { auth: { persistSession: false } });
+}
+
+export function getStorageBackendLabel(): 'supabase' | 'file' | 'memory' {
+  if (getSupabaseServerClient()) return 'supabase';
+  return process.env.VERCEL ? 'memory' : 'file';
+}
+
+function normalizeState(raw: Partial<PulseAdminStoreState> | null | undefined): PulseAdminStoreState {
+  const seed = createSeedState();
+  if (!raw || typeof raw !== 'object') return seed;
+  return {
+    users: Array.isArray(raw.users) && raw.users.length > 0 ? raw.users : seed.users,
+    roles: Array.isArray(raw.roles) && raw.roles.length > 0 ? raw.roles : seed.roles,
+    logs: Array.isArray(raw.logs) && raw.logs.length > 0 ? raw.logs : seed.logs,
+    alerts: Array.isArray(raw.alerts) ? raw.alerts : seed.alerts,
+    settings: {
+      ...seed.settings,
+      ...(raw.settings || {}),
+      authMethods: {
+        ...seed.settings.authMethods,
+        ...(raw.settings?.authMethods || {}),
+      },
+      security: {
+        ...seed.settings.security,
+        ...(raw.settings?.security || {}),
+      },
+      notifications: {
+        ...seed.settings.notifications,
+        ...(raw.settings?.notifications || {}),
+      },
+    },
+    notifAllRead: Boolean(raw.notifAllRead),
+  };
+}
+
+async function readFromSupabase(): Promise<PulseAdminStoreState | null> {
+  const supabase = getSupabaseServerClient();
+  if (!supabase) return null;
+  try {
+    const { data, error } = await supabase
+      .from('pulse_workspace_state')
+      .select('payload')
+      .eq('workspace_id', WORKSPACE_ROW_ID)
+      .maybeSingle();
+    if (error) return null;
+    if (!data?.payload) {
+      const seed = createSeedState();
+      await supabase
+        .from('pulse_workspace_state')
+        .upsert({ workspace_id: WORKSPACE_ROW_ID, payload: seed, updated_at: new Date().toISOString() });
+      return seed;
+    }
+    return normalizeState(data.payload as Partial<PulseAdminStoreState>);
+  } catch {
+    return null;
+  }
+}
+
+async function writeToSupabase(state: PulseAdminStoreState): Promise<boolean> {
+  const supabase = getSupabaseServerClient();
+  if (!supabase) return false;
+  try {
+    const { error } = await supabase.from('pulse_workspace_state').upsert({
+      workspace_id: WORKSPACE_ROW_ID,
+      payload: state,
+      updated_at: new Date().toISOString(),
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+function readFromFile(): PulseAdminStoreState | null {
+  try {
+    if (!fs.existsSync(DATA_FILE)) return null;
+    const raw = fs.readFileSync(DATA_FILE, 'utf8');
+    return normalizeState(JSON.parse(raw) as Partial<PulseAdminStoreState>);
+  } catch {
+    return null;
+  }
+}
+
+function writeToFile(state: PulseAdminStoreState): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    fs.writeFileSync(DATA_FILE, JSON.stringify(state, null, 2), 'utf8');
+  } catch {
+    // Ignore on read-only serverless filesystems (Vercel)
+  }
+}
+
+export async function getStoreState(): Promise<PulseAdminStoreState> {
+  const fromSupabase = await readFromSupabase();
+  if (fromSupabase) {
+    globalThis.__pulseadminState = fromSupabase;
+    return fromSupabase;
+  }
+
+  if (globalThis.__pulseadminState) {
+    return globalThis.__pulseadminState;
+  }
+
+  const fromFile = readFromFile();
+  if (fromFile) {
+    globalThis.__pulseadminState = fromFile;
+    return fromFile;
+  }
+
+  const seed = createSeedState();
+  globalThis.__pulseadminState = seed;
+  writeToFile(seed);
+  return seed;
+}
+
+export async function saveStoreState(next: PulseAdminStoreState): Promise<PulseAdminStoreState> {
+  const normalized = normalizeState(next);
+  globalThis.__pulseadminState = normalized;
+  const savedRemote = await writeToSupabase(normalized);
+  if (!savedRemote) {
+    writeToFile(normalized);
+  }
+  return normalized;
+}
+
+export async function resetStoreState(): Promise<PulseAdminStoreState> {
+  const seed = createSeedState();
+  return saveStoreState(seed);
+}
+
+export function makeInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'NA';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+export function nowTimeString(): string {
+  const d = new Date();
+  return d.toLocaleTimeString('fr-FR', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Paris',
+  });
+}
+
+export function todayFrDate(): string {
+  const d = new Date();
+  return d.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+}
+
+export function createActivityLog(
+  actor: { name: string; initials: string; role: string },
+  entry: {
+    verb: string;
+    targetName: string;
+    suffix?: string;
+    subtitle: string;
+    category: LogCategory;
+    changeFrom?: string;
+    changeTo?: string;
+    reason?: string;
+  }
+): ActivityLog {
+  const t = nowTimeString();
+  return {
+    id: `evt_${Date.now().toString(36)}_${Math.floor(Math.random() * 900 + 100)}`,
+    dateIso: '2026-12-10',
+    dayGroup: "Aujourd'hui · 10 déc. 2026",
+    actorName: actor.name,
+    actorInitials: actor.initials,
+    actorRole: actor.role,
+    verb: entry.verb,
+    targetName: entry.targetName,
+    suffix: entry.suffix,
+    subtitle: entry.subtitle,
+    category: entry.category,
+    relativeTime: "à l'instant",
+    exactTime: t,
+    fullDateTime: `Aujourd'hui à ${t}`,
+    changeFrom: entry.changeFrom,
+    changeTo: entry.changeTo,
+    reason: entry.reason,
+  };
+}
