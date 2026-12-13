@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {
-  DEFAULT_DEMO_SESSION,
   hashPassword,
+  isOwnerAdminEmail,
   setSessionCookie,
 } from '@/lib/auth';
 import {
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     }
 
     const exists =
-      rawEmail === DEFAULT_DEMO_SESSION.email.toLowerCase() ||
+      isOwnerAdminEmail(rawEmail) ||
       state.users.some((u) => u.email.toLowerCase() === rawEmail);
     if (exists) {
       return NextResponse.json(

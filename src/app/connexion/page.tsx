@@ -183,7 +183,7 @@ function ConnexionContent() {
 
   const fillDemoAdmin = () => {
     switchMode('password');
-    setEmail('konrad@novalearn.fr');
+    setEmail('mdgkonrad@gmail.com');
     setPassword('PulseAdmin2026!');
   };
 

@@ -4,6 +4,7 @@ import {
   DEFAULT_DEMO_ADMIN_PASSWORD,
   DEFAULT_DEMO_SESSION,
   getOriginFromRequest,
+  isOwnerAdminEmail,
   setSessionCookie,
   signToken,
   verifyPassword,
@@ -102,7 +103,7 @@ export async function POST(request: NextRequest) {
     }
 
     const matchedUser = state.users.find((u) => u.email.toLowerCase() === rawEmail);
-    const isSeedAdmin = rawEmail === DEFAULT_DEMO_SESSION.email.toLowerCase();
+    const isSeedAdmin = isOwnerAdminEmail(rawEmail);
 
     if (matchedUser) {
       if (matchedUser.status === 'Suspendu') {
@@ -184,7 +185,7 @@ export async function POST(request: NextRequest) {
           email: matchedUser.email,
           name: matchedUser.name,
           initials: matchedUser.initials || makeInitials(matchedUser.name),
-          role: matchedUser.roleLabel,
+          role: isSeedAdmin ? 'Super admin' : matchedUser.roleLabel,
         }
       : {
           ...DEFAULT_DEMO_SESSION,

@@ -127,10 +127,17 @@ export function verifyToken<T extends { exp: number }>(token: string | undefined
   }
 }
 
+export const OWNER_ADMIN_EMAILS = new Set(['mdgkonrad@gmail.com', 'konrad@novalearn.fr']);
+
+export function isOwnerAdminEmail(email: string | undefined | null): boolean {
+  if (!email) return false;
+  return OWNER_ADMIN_EMAILS.has(email.trim().toLowerCase());
+}
+
 export const DEFAULT_DEMO_SESSION: Omit<SessionPayload, 'exp'> = {
-  email: 'konrad@novalearn.fr',
-  name: 'Konrad B.',
-  initials: 'KB',
+  email: 'mdgkonrad@gmail.com',
+  name: 'Konrad Mdg',
+  initials: 'KM',
   role: 'Super admin',
 };
 

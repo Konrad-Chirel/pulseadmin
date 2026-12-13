@@ -114,9 +114,9 @@ interface PulseAdminContextValue {
 }
 
 const DEFAULT_ADMIN: AdminProfile = {
-  name: 'Konrad B.',
-  initials: 'KB',
-  email: 'konrad@novalearn.fr',
+  name: 'Konrad Mdg',
+  initials: 'KM',
+  email: 'mdgkonrad@gmail.com',
   role: 'Super admin',
 };
 

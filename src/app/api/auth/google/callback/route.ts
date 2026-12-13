@@ -3,6 +3,7 @@ import {
   DEFAULT_DEMO_SESSION,
   getOriginFromRequest,
   isGoogleOAuthConfigured,
+  isOwnerAdminEmail,
   OAUTH_STATE_COOKIE_NAME,
   setSessionCookie,
   verifyToken,
@@ -112,22 +113,28 @@ export async function GET(request: NextRequest) {
 
     const t = nowTimeString();
     const displayName = (profile.name || rawEmail.split('@')[0]).trim();
+    const ownerAdmin = isOwnerAdminEmail(rawEmail);
     const matchedUser = state.users.find((u) => u.email.toLowerCase() === rawEmail);
 
     if (matchedUser) {
-      if (matchedUser.status === 'Suspendu') {
+      if (!ownerAdmin && matchedUser.status === 'Suspendu') {
         return fail('account_suspended');
       }
-      if (matchedUser.status === 'En attente') {
+      if (!ownerAdmin && matchedUser.status === 'En attente') {
         return fail('account_pending');
       }
 
-      // Auto-activate invited user once verified via Google
+      const resolvedRoleId = ownerAdmin ? 'super_admin' : matchedUser.roleId;
+      const resolvedRoleLabel = ownerAdmin ? 'Super admin' : matchedUser.roleLabel;
+
+      // Auto-activate invited user once verified via Google (and ensure owner stays Super admin)
       state.users = state.users.map((u) =>
         u.id === matchedUser.id
           ? {
               ...u,
               status: 'Actif',
+              roleId: resolvedRoleId,
+              roleLabel: resolvedRoleLabel,
               lastActive: "à l'instant",
               lastActiveMinutes: 0,
               sessionsMonth: u.sessionsMonth + 1,
@@ -153,7 +160,7 @@ export async function GET(request: NextRequest) {
         email: matchedUser.email,
         name: matchedUser.name,
         initials: matchedUser.initials || makeInitials(matchedUser.name),
-        role: matchedUser.roleLabel,
+        role: resolvedRoleLabel,
       };
 
       const log = createActivityLog(sessionData, {
@@ -201,12 +208,12 @@ export async function GET(request: NextRequest) {
       return res;
     }
 
-    // Brand-new user signing up via Google
-    if (state.settings.accessMode === 'invite') {
+    // Brand-new user signing up via Google (owner emails always bypass invite/domain locks and get Super admin)
+    if (!ownerAdmin && state.settings.accessMode === 'invite') {
       return fail('invite_only');
     }
 
-    if (state.settings.restrictDomains && state.settings.allowedDomains.length > 0) {
+    if (!ownerAdmin && state.settings.restrictDomains && state.settings.allowedDomains.length > 0) {
       const allowed = state.settings.allowedDomains.some((dom) => {
         const cleanDom = dom.trim().toLowerCase();
         if (!cleanDom) return false;
@@ -218,14 +225,15 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const defaultRole =
-      state.roles.find((r) => r.isDefault) ||
-      state.roles.find((r) => r.id === 'user') || {
-        id: 'user',
-        name: 'Utilisateur',
-      };
+    const defaultRole = ownerAdmin
+      ? { id: 'super_admin', name: 'Super admin' }
+      : state.roles.find((r) => r.isDefault) ||
+        state.roles.find((r) => r.id === 'user') || {
+          id: 'user',
+          name: 'Utilisateur',
+        };
 
-    const isPending = state.settings.accessMode === 'manual';
+    const isPending = !ownerAdmin && state.settings.accessMode === 'manual';
     const initials = makeInitials(displayName);
     const newUser: PlatformUser = {
       id: `usr_${Date.now().toString(36)}_${Math.floor(Math.random() * 900 + 100)}`,
