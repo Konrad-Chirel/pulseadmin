@@ -73,6 +73,19 @@ create policy "Admins authentifiés - paramètres" on public.pulse_settings
   for all to authenticated using (true) with check (true);
 
 -- Table d'état synchronisé utilisée par le backend Next.js (/api/*)
+-- Accès direct bloqué côté client (RLS actif + REVOKE ALL) ; lecture/écriture via
+-- service_role ou fonctions RPC SECURITY DEFINER protégées par secret serveur SHA-256.
+create schema if not exists pulse_private;
+revoke all on schema pulse_private from public, anon, authenticated;
+
+create table if not exists pulse_private.config (
+  key text primary key,
+  value_sha256 text not null,
+  updated_at timestamptz not null default now()
+);
+alter table pulse_private.config enable row level security;
+revoke all on table pulse_private.config from public, anon, authenticated;
+
 create table if not exists public.pulse_workspace_state (
   workspace_id text primary key default 'nova-learn-prod',
   payload jsonb not null default '{}'::jsonb,
@@ -80,6 +93,81 @@ create table if not exists public.pulse_workspace_state (
 );
 
 alter table public.pulse_workspace_state enable row level security;
+revoke all on table public.pulse_workspace_state from public, anon, authenticated;
 
-create policy "Backend PulseAdmin - état espace" on public.pulse_workspace_state
-  for all using (true) with check (true);
+create or replace function public.pulse_get_workspace_state(
+  p_secret text,
+  p_workspace_id text default 'nova-learn-prod'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_expected text;
+  v_given text;
+  v_payload jsonb;
+begin
+  select value_sha256 into v_expected
+  from pulse_private.config
+  where key = 'api_secret';
+
+  v_given := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(coalesce(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  if v_expected is null or v_given is distinct from v_expected then
+    raise exception 'unauthorized' using errcode = '42501';
+  end if;
+
+  select payload into v_payload
+  from public.pulse_workspace_state
+  where workspace_id = p_workspace_id;
+
+  return v_payload;
+end;
+$$;
+
+create or replace function public.pulse_set_workspace_state(
+  p_secret text,
+  p_workspace_id text,
+  p_payload jsonb
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_expected text;
+  v_given text;
+begin
+  select value_sha256 into v_expected
+  from pulse_private.config
+  where key = 'api_secret';
+
+  v_given := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(coalesce(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  if v_expected is null or v_given is distinct from v_expected then
+    raise exception 'unauthorized' using errcode = '42501';
+  end if;
+
+  insert into public.pulse_workspace_state (workspace_id, payload, updated_at)
+  values (p_workspace_id, p_payload, now())
+  on conflict (workspace_id) do update
+    set payload = excluded.payload,
+        updated_at = now();
+
+  return true;
+end;
+$$;
+
+revoke all on function public.pulse_get_workspace_state(text, text) from public;
+revoke all on function public.pulse_set_workspace_state(text, text, jsonb) from public;
+grant execute on function public.pulse_get_workspace_state(text, text) to anon, authenticated, service_role;
+grant execute on function public.pulse_set_workspace_state(text, text, jsonb) to anon, authenticated, service_role;

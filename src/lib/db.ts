@@ -46,18 +46,41 @@ export function createSeedState(): PulseAdminStoreState {
   };
 }
 
-function getSupabaseServerClient(): SupabaseClient | null {
+interface SupabaseServerConfig {
+  client: SupabaseClient;
+  mode: 'service_role' | 'rpc';
+  dbSecret?: string;
+}
+
+function getSupabaseServerConfig(): SupabaseServerConfig | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
-  if (!url || !key) return null;
-  return createClient(url, key, { auth: { persistSession: false } });
+  if (!url) return null;
+
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (serviceRoleKey) {
+    return {
+      client: createClient(url, serviceRoleKey, { auth: { persistSession: false } }),
+      mode: 'service_role',
+    };
+  }
+
+  const publishableKey =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const dbSecret = process.env.PULSE_DB_SECRET?.trim();
+  if (publishableKey && dbSecret) {
+    return {
+      client: createClient(url, publishableKey, { auth: { persistSession: false } }),
+      mode: 'rpc',
+      dbSecret,
+    };
+  }
+
+  return null;
 }
 
 export function getStorageBackendLabel(): 'supabase' | 'file' | 'memory' {
-  if (getSupabaseServerClient()) return 'supabase';
+  if (getSupabaseServerConfig()) return 'supabase';
   return process.env.VERCEL ? 'memory' : 'file';
 }
 
@@ -90,39 +113,78 @@ function normalizeState(raw: Partial<PulseAdminStoreState> | null | undefined): 
 }
 
 async function readFromSupabase(): Promise<PulseAdminStoreState | null> {
-  const supabase = getSupabaseServerClient();
-  if (!supabase) return null;
+  const cfg = getSupabaseServerConfig();
+  if (!cfg) return null;
   try {
-    const { data, error } = await supabase
+    if (cfg.mode === 'rpc' && cfg.dbSecret) {
+      const { data, error } = await cfg.client.rpc('pulse_get_workspace_state', {
+        p_secret: cfg.dbSecret,
+        p_workspace_id: WORKSPACE_ROW_ID,
+      });
+      if (error) {
+        console.error('[pulseadmin:db] Supabase RPC read failed:', error.message);
+        return null;
+      }
+      if (!data) {
+        const seed = createSeedState();
+        await writeToSupabase(seed);
+        return seed;
+      }
+      return normalizeState(data as Partial<PulseAdminStoreState>);
+    }
+
+    const { data, error } = await cfg.client
       .from('pulse_workspace_state')
       .select('payload')
       .eq('workspace_id', WORKSPACE_ROW_ID)
       .maybeSingle();
-    if (error) return null;
+    if (error) {
+      console.error('[pulseadmin:db] Supabase read failed:', error.message);
+      return null;
+    }
     if (!data?.payload) {
       const seed = createSeedState();
-      await supabase
+      await cfg.client
         .from('pulse_workspace_state')
         .upsert({ workspace_id: WORKSPACE_ROW_ID, payload: seed, updated_at: new Date().toISOString() });
       return seed;
     }
     return normalizeState(data.payload as Partial<PulseAdminStoreState>);
-  } catch {
+  } catch (err) {
+    console.error('[pulseadmin:db] Supabase read exception:', err);
     return null;
   }
 }
 
 async function writeToSupabase(state: PulseAdminStoreState): Promise<boolean> {
-  const supabase = getSupabaseServerClient();
-  if (!supabase) return false;
+  const cfg = getSupabaseServerConfig();
+  if (!cfg) return false;
   try {
-    const { error } = await supabase.from('pulse_workspace_state').upsert({
+    if (cfg.mode === 'rpc' && cfg.dbSecret) {
+      const { error } = await cfg.client.rpc('pulse_set_workspace_state', {
+        p_secret: cfg.dbSecret,
+        p_workspace_id: WORKSPACE_ROW_ID,
+        p_payload: state,
+      });
+      if (error) {
+        console.error('[pulseadmin:db] Supabase RPC write failed:', error.message);
+        return false;
+      }
+      return true;
+    }
+
+    const { error } = await cfg.client.from('pulse_workspace_state').upsert({
       workspace_id: WORKSPACE_ROW_ID,
       payload: state,
       updated_at: new Date().toISOString(),
     });
-    return !error;
-  } catch {
+    if (error) {
+      console.error('[pulseadmin:db] Supabase write failed:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('[pulseadmin:db] Supabase write exception:', err);
     return false;
   }
 }
