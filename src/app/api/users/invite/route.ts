@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getOriginFromRequest, signToken } from '@/lib/auth';
+import { generateJti, getOriginFromRequest, signToken } from '@/lib/auth';
 import {
   createActivityLog,
   getStoreState,
@@ -9,7 +9,12 @@ import {
   todayFrDate,
 } from '@/lib/db';
 import { checkEmailRateLimit, sendInviteEmail } from '@/lib/email';
-import { requireActor } from '@/lib/rbac';
+import { requireActor, scopeStateForActor } from '@/lib/rbac';
+import {
+  isEmailAllowedForDomains,
+  MAX_EMAIL_LENGTH,
+  parseJsonObject,
+} from '@/lib/security';
 import type { PlatformUser, UserPlan } from '@/types/pulseadmin';
 
 export async function POST(request: NextRequest) {
@@ -20,7 +25,9 @@ export async function POST(request: NextRequest) {
     const { actor } = auth;
     const session = actor.session;
 
-    const body = await request.json();
+    const parsed = await parseJsonObject(request);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data;
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const roleId = typeof body.roleId === 'string' ? body.roleId : 'user';
@@ -37,7 +44,7 @@ export async function POST(request: NextRequest) {
     if (!name || name.length > 120) {
       return NextResponse.json({ error: 'Veuillez saisir un nom complet valide.' }, { status: 400 });
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > MAX_EMAIL_LENGTH) {
       return NextResponse.json({ error: 'Adresse e-mail invalide.' }, { status: 400 });
     }
 
@@ -48,16 +55,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (state.settings.restrictDomains && state.settings.allowedDomains.length > 0) {
-      const allowed = state.settings.allowedDomains.some((d) => email.endsWith(d.toLowerCase()));
-      if (!allowed) {
-        return NextResponse.json(
-          {
-            error: `Domaine non autorisé. Domaines acceptés : ${state.settings.allowedDomains.join(', ')}.`,
-          },
-          { status: 400 }
-        );
-      }
+    if (
+      state.settings.restrictDomains &&
+      state.settings.allowedDomains.length > 0 &&
+      !isEmailAllowedForDomains(email, state.settings.allowedDomains)
+    ) {
+      return NextResponse.json(
+        {
+          error: `Domaine non autorisé. Domaines acceptés : ${state.settings.allowedDomains.join(', ')}.`,
+        },
+        { status: 400 }
+      );
     }
 
     if (!checkEmailRateLimit(`invite:${session.email}`)) {
@@ -73,6 +81,7 @@ export async function POST(request: NextRequest) {
     const inviteToken = signToken(
       {
         kind: 'invite',
+        jti: generateJti(),
         userId,
         email,
         name,
@@ -145,9 +154,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       user: newUser,
-      acceptUrl,
+      acceptUrl: emailResult.delivered ? undefined : acceptUrl,
       emailResult,
-      state: nextState,
+      state: scopeStateForActor(nextState, actor),
     });
   } catch {
     return NextResponse.json({ error: "Impossible d'envoyer l'invitation." }, { status: 400 });

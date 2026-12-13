@@ -18,8 +18,7 @@ export default function ParametresSecuritePage() {
   }, [settings.security]);
 
   const isDirty = JSON.stringify(sec) !== JSON.stringify(settings.security);
-  const apiKeySuffix = settings.apiKeySuffix || '92f1';
-  const fullDisplayKey = freshFullKey || `sk_live_pulseadmin_2026_${apiKeySuffix}`;
+  const apiKeySuffix = settings.apiKeySuffix || '••••';
 
   const handleSave = () => {
     updateSettings({ security: sec }, 'Politique de sécurité');
@@ -31,8 +30,15 @@ export default function ParametresSecuritePage() {
   };
 
   const handleCopyKey = async () => {
+    if (!freshFullKey) {
+      pushToast(
+        'Par sécurité, la clé complète n’est affichée qu’une seule fois lors de sa génération. Cliquez sur Régénérer.',
+        { tone: 'info' }
+      );
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(fullDisplayKey);
+      await navigator.clipboard.writeText(freshFullKey);
       setCopiedKey(true);
       setTimeout(() => setCopiedKey(false), 1800);
       pushToast('Clé API copiée dans le presse-papiers', { tone: 'info' });

@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, Wand2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Wand2 } from 'lucide-react';
 import { usePulseAdmin } from '@/context/PulseAdminContext';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
@@ -14,6 +14,11 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   google_token_error: "Impossible d'échanger le jeton avec Google. Vérifiez votre configuration OAuth.",
   google_profile_error: 'Impossible de récupérer le profil Google.',
   google_email_unverified: "Votre adresse e-mail Google n'est pas vérifiée.",
+  google_identity_mismatch:
+    "L'identité Google ne correspond pas au compte précédemment lié à cette adresse.",
+  magic_invalid: 'Ce lien magique est expiré ou invalide.',
+  magic_disabled: 'La connexion par lien magique est désactivée.',
+  magic_used: 'Ce lien magique a déjà été utilisé. Demandez-en un nouveau.',
   account_suspended: 'Ce compte est suspendu. Contactez un Super administrateur.',
   account_pending: 'Votre compte est en attente de validation par un administrateur.',
   invite_only:
@@ -83,15 +88,12 @@ function ConnexionContent() {
         setError(res.error || "Impossible d'envoyer le lien.");
         return;
       }
-      if (res.emailResult?.delivered) {
-        setInfoMsg(`Un e-mail de réinitialisation a été envoyé à ${email.trim()}.`);
-      } else {
-        setInfoMsg(
-          res.emailResult?.warning ||
-            `Lien de réinitialisation généré pour ${email.trim()} (valable 30 min).`
-        );
-        if (res.resetUrl) setDirectActionUrl(res.resetUrl);
-      }
+      setInfoMsg(
+        res.emailResult?.delivered
+          ? `Si un compte actif existe pour ${email.trim()}, un e-mail de réinitialisation a été envoyé.`
+          : res.emailResult?.warning ||
+              'Si un compte actif correspond à cette adresse, un lien de réinitialisation a été envoyé.'
+      );
       return;
     }
 
@@ -103,15 +105,12 @@ function ConnexionContent() {
         setError(res.error || "Impossible d'envoyer le lien magique.");
         return;
       }
-      if (res.emailResult?.delivered) {
-        setInfoMsg(`Lien magique envoyé par e-mail à ${email.trim()} (valable 15 min).`);
-      } else {
-        setInfoMsg(
-          res.emailResult?.warning ||
-            `Lien magique généré pour ${email.trim()} : cliquez ci-dessous pour vous connecter.`
-        );
-        if (res.magicUrl) setDirectActionUrl(res.magicUrl);
-      }
+      setInfoMsg(
+        res.emailResult?.delivered
+          ? `Si un compte actif existe pour ${email.trim()}, un lien magique a été envoyé par e-mail (usage unique, 15 min).`
+          : res.emailResult?.warning ||
+              'Si un compte actif correspond à cette adresse, un lien magique a été envoyé.'
+      );
       return;
     }
 
@@ -179,12 +178,6 @@ function ConnexionContent() {
     }
     setSubmitting(true);
     window.location.href = `/api/auth/google?remember=${remember ? '1' : '0'}`;
-  };
-
-  const fillDemoAdmin = () => {
-    switchMode('password');
-    setEmail('demo.admin@novalearn.fr');
-    setPassword('DemoAdmin2026!');
   };
 
   const isAuthTab = mode === 'password' || mode === 'register';
@@ -574,27 +567,6 @@ function ConnexionContent() {
                   <Wand2 className="w-4 h-4 text-primary" />
                   <span>Se connecter avec un lien magique</span>
                 </button>
-              )}
-
-              {mode === 'password' && (
-                <div className="pt-2 border-t border-border-hairline flex items-center justify-between gap-2">
-                  <div className="flex flex-col">
-                    <span className="text-[12px] font-semibold text-ink">
-                      Compte Administrateur démo
-                    </span>
-                    <span className="text-[11px] text-ink-secondary">
-                      demo.admin@novalearn.fr
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={fillDemoAdmin}
-                    className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-primary hover:underline shrink-0"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    <span>Pré-remplir</span>
-                  </button>
-                </div>
               )}
             </form>
           )}

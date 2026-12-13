@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { getOriginFromRequest, signToken } from '@/lib/auth';
+import { generateJti, getOriginFromRequest, signToken } from '@/lib/auth';
 import { createActivityLog, getStoreState, nowTimeString, saveStoreState } from '@/lib/db';
 import {
   checkEmailRateLimit,
   sendDirectUserEmail,
   sendPasswordResetEmail,
 } from '@/lib/email';
-import { isProtectedSuperAdminTarget, requireActor } from '@/lib/rbac';
+import { isProtectedSuperAdminTarget, requireActor, scopeStateForActor } from '@/lib/rbac';
+import { ALLOWED_USER_STATUSES, parseJsonObject } from '@/lib/security';
 import type { UserPlan, UserStatus } from '@/types/pulseadmin';
 
 export async function PATCH(
@@ -16,7 +17,9 @@ export async function PATCH(
   const { id } = await context.params;
 
   try {
-    const body = await request.json();
+    const parsed = await parseJsonObject(request);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data;
     const action = typeof body.action === 'string' ? body.action : '';
     const state = await getStoreState();
 
@@ -27,22 +30,14 @@ export async function PATCH(
     const session = actor.session;
 
     const target = state.users.find((u) => u.id === id);
-
     if (!target) {
       return NextResponse.json({ error: 'Utilisateur introuvable.' }, { status: 404 });
     }
 
-    // Protect owner/Super admin accounts from modification by lower-privilege admins
-    if (
-      !actor.isSuperAdmin &&
-      isProtectedSuperAdminTarget(target) &&
-      (action === 'toggle_lock' ||
-        action === 'restore_status' ||
-        action === 'change_role' ||
-        action === 'change_plan')
-    ) {
+    // Block ALL actions targeting a protected Super Admin account for non-Super-Admins (including reset_password & send_email)
+    if (!actor.isSuperAdmin && isProtectedSuperAdminTarget(target)) {
       return NextResponse.json(
-        { error: 'Seul un Super administrateur peut modifier ce compte protégé.' },
+        { error: 'Seul un Super administrateur peut agir sur ce compte protégé.' },
         { status: 403 }
       );
     }
@@ -57,7 +52,7 @@ export async function PATCH(
     const t = nowTimeString();
 
     if (action === 'toggle_lock') {
-      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
       const previousStatus = target.status;
       const nextStatus: UserStatus = previousStatus === 'Suspendu' ? 'Actif' : 'Suspendu';
 
@@ -66,6 +61,8 @@ export async function PATCH(
           ? {
               ...u,
               status: nextStatus,
+              sessionVersion:
+                nextStatus === 'Suspendu' ? (u.sessionVersion ?? 0) + 1 : u.sessionVersion,
               recentEvents: [
                 {
                   title:
@@ -93,13 +90,29 @@ export async function PATCH(
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, previousStatus, nextStatus, state: nextState });
+      return NextResponse.json({
+        success: true,
+        previousStatus,
+        nextStatus,
+        state: scopeStateForActor(nextState, actor),
+      });
     }
 
     if (action === 'restore_status') {
       const status = body.status as UserStatus;
+      if (typeof status !== 'string' || !ALLOWED_USER_STATUSES.has(status)) {
+        return NextResponse.json({ error: 'Statut utilisateur invalide.' }, { status: 400 });
+      }
       const prev = target.status;
-      state.users = state.users.map((u) => (u.id === id ? { ...u, status } : u));
+      state.users = state.users.map((u) =>
+        u.id === id
+          ? {
+              ...u,
+              status,
+              sessionVersion: status === 'Suspendu' ? (u.sessionVersion ?? 0) + 1 : u.sessionVersion,
+            }
+          : u
+      );
       const log = createActivityLog(session, {
         verb: 'a annulé le changement de statut de',
         targetName: target.name,
@@ -112,10 +125,16 @@ export async function PATCH(
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, state: nextState });
+      return NextResponse.json({ success: true, state: scopeStateForActor(nextState, actor) });
     }
 
     if (action === 'approve') {
+      if (target.status !== 'En attente') {
+        return NextResponse.json(
+          { error: 'Seul un compte en attente de validation peut être approuvé.' },
+          { status: 400 }
+        );
+      }
       const previousStatus = target.status;
       state.users = state.users.map((u) =>
         u.id === id
@@ -145,19 +164,30 @@ export async function PATCH(
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, previousStatus, state: nextState });
+      return NextResponse.json({
+        success: true,
+        previousStatus,
+        state: scopeStateForActor(nextState, actor),
+      });
     }
 
     if (action === 'change_role') {
       const roleId = typeof body.roleId === 'string' ? body.roleId : '';
-      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
       const nextRole = state.roles.find((r) => r.id === roleId);
       if (!nextRole) {
         return NextResponse.json({ error: 'Rôle introuvable.' }, { status: 404 });
       }
       const prevRoleLabel = target.roleLabel;
       state.users = state.users.map((u) =>
-        u.id === id ? { ...u, roleId: nextRole.id, roleLabel: nextRole.name } : u
+        u.id === id
+          ? {
+              ...u,
+              roleId: nextRole.id,
+              roleLabel: nextRole.name,
+              sessionVersion: (u.sessionVersion ?? 0) + 1,
+            }
+          : u
       );
       const log = createActivityLog(session, {
         verb: 'a modifié le rôle de',
@@ -172,7 +202,11 @@ export async function PATCH(
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, roleName: nextRole.name, state: nextState });
+      return NextResponse.json({
+        success: true,
+        roleName: nextRole.name,
+        state: scopeStateForActor(nextState, actor),
+      });
     }
 
     if (action === 'change_plan') {
@@ -210,7 +244,7 @@ export async function PATCH(
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, state: nextState });
+      return NextResponse.json({ success: true, state: scopeStateForActor(nextState, actor) });
     }
 
     if (action === 'send_email') {
@@ -270,7 +304,11 @@ export async function PATCH(
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, emailResult, state: nextState });
+      return NextResponse.json({
+        success: true,
+        emailResult,
+        state: scopeStateForActor(nextState, actor),
+      });
     }
 
     if (action === 'reset_password') {
@@ -280,8 +318,14 @@ export async function PATCH(
           { status: 429 }
         );
       }
+      if (target.status !== 'Actif') {
+        return NextResponse.json(
+          { error: 'Impossible de réinitialiser le mot de passe d’un compte non actif.' },
+          { status: 400 }
+        );
+      }
       const token = signToken(
-        { kind: 'reset', email: target.email, userId: target.id },
+        { kind: 'reset', jti: generateJti(), email: target.email, userId: target.id },
         30 * 60
       );
       const origin = getOriginFromRequest(request);
@@ -302,8 +346,8 @@ export async function PATCH(
                 {
                   title: 'Lien de réinitialisation envoyé',
                   detail: emailResult.delivered
-                    ? `Envoyé via Resend par ${session.name} · Valable 30 min`
-                    : `Déclenché par ${session.name} · Valable 30 min`,
+                    ? `Envoyé via Resend par ${session.name} · Usage unique (30 min)`
+                    : `Déclenché par ${session.name} · Usage unique (30 min)`,
                   time: `Aujourd'hui · ${t}`,
                 },
                 ...u.recentEvents,
@@ -313,18 +357,23 @@ export async function PATCH(
       );
 
       const log = createActivityLog(session, {
-        verb: 'a envoyé un lien de réinitialisation à',
+        verb: 'a envoyé une réinitialisation de mot de passe à',
         targetName: target.name,
-        subtitle: `${target.email} · Expiration sous 30 minutes`,
+        subtitle: `${target.email}${emailResult.delivered ? ' · Livré via Resend' : ''}`,
         category: 'Sécurité',
         changeFrom: 'Mot de passe actif',
-        changeTo: 'Lien envoyé',
+        changeTo: 'Lien à usage unique envoyé',
         reason: 'Demande de réinitialisation depuis la fiche utilisateur',
       });
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, resetUrl, emailResult, state: nextState });
+      // Never leak resetUrl in JSON response (prevents credential interception by admins)
+      return NextResponse.json({
+        success: true,
+        emailResult,
+        state: scopeStateForActor(nextState, actor),
+      });
     }
 
     return NextResponse.json({ error: 'Action utilisateur inconnue.' }, { status: 400 });

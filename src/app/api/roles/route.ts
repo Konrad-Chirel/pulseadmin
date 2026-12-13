@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
-import { requireActor } from '@/lib/rbac';
+import { requireActor, scopeStateForActor } from '@/lib/rbac';
+import { parseJsonObject } from '@/lib/security';
 import type { RoleItem } from '@/types/pulseadmin';
 
 export async function POST(request: NextRequest) {
@@ -8,9 +9,12 @@ export async function POST(request: NextRequest) {
     const state = await getStoreState();
     const auth = requireActor(request, state, 'super_admin');
     if (auth.errorResponse) return auth.errorResponse;
-    const session = auth.actor.session;
+    const { actor } = auth;
+    const session = actor.session;
 
-    const body = await request.json();
+    const parsed = await parseJsonObject(request);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data;
     const cleanName = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
     const description =
       typeof body.description === 'string' && body.description.trim()
@@ -51,7 +55,11 @@ export async function POST(request: NextRequest) {
     state.notifAllRead = false;
     const nextState = await saveStoreState(state);
 
-    return NextResponse.json({ success: true, role: newRole, state: nextState });
+    return NextResponse.json({
+      success: true,
+      role: newRole,
+      state: scopeStateForActor(nextState, actor),
+    });
   } catch {
     return NextResponse.json({ error: 'Impossible de créer le rôle.' }, { status: 400 });
   }

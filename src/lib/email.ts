@@ -10,10 +10,21 @@ export interface EmailDeliveryResult {
 
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
 const RATE_WINDOW_MS = 60_000;
-const RATE_MAX = 15;
+const RATE_MAX = 10;
+const RATE_MAP_CAP = 2000;
 
 export function checkEmailRateLimit(key: string): boolean {
   const now = Date.now();
+  if (rateLimitMap.size > RATE_MAP_CAP) {
+    for (const [k, v] of rateLimitMap.entries()) {
+      if (v.resetAt < now) rateLimitMap.delete(k);
+    }
+    while (rateLimitMap.size > RATE_MAP_CAP) {
+      const oldest = rateLimitMap.keys().next().value;
+      if (!oldest) break;
+      rateLimitMap.delete(oldest);
+    }
+  }
   const entry = rateLimitMap.get(key);
   if (!entry || now > entry.resetAt) {
     rateLimitMap.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
@@ -22,6 +33,24 @@ export function checkEmailRateLimit(key: string): boolean {
   if (entry.count >= RATE_MAX) return false;
   entry.count += 1;
   return true;
+}
+
+function sanitizeSafeUrl(rawUrl: string | undefined): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:') return parsed.toString();
+    if (
+      parsed.protocol === 'http:' &&
+      process.env.NODE_ENV !== 'production' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function isEmailConfigured(): boolean {
@@ -53,7 +82,7 @@ function buildPulseEmailHtml(params: {
   badge: string;
   heading: string;
   intro: string;
-  bodyHtml?: string;
+  bodyText?: string;
   ctaLabel?: string;
   ctaUrl?: string;
   metaRows?: { label: string; value: string }[];
@@ -64,6 +93,10 @@ function buildPulseEmailHtml(params: {
   const heading = escapeHtml(params.heading);
   const intro = escapeHtml(params.intro);
   const footerNote = escapeHtml(params.footerNote);
+  const safeCtaUrl = sanitizeSafeUrl(params.ctaUrl);
+  const bodyBlock = params.bodyText
+    ? `<div style="background-color:#FAFAF7;border:1px solid #E7E5DE;border-radius:10px;padding:16px;font-size:14px;line-height:1.65;color:#14161C;">${escapeHtml(params.bodyText).replace(/\n/g, '<br/>')}</div>`
+    : '';
 
   const metaHtml =
     params.metaRows && params.metaRows.length > 0
@@ -85,14 +118,14 @@ function buildPulseEmailHtml(params: {
       : '';
 
   const ctaHtml =
-    params.ctaLabel && params.ctaUrl
+    params.ctaLabel && safeCtaUrl
       ? `<div style="margin:24px 0 8px 0;">
-          <a href="${escapeHtml(params.ctaUrl)}" style="display:inline-block;background-color:#2547D0;color:#FFFFFF;font-size:14px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:10px;">
+          <a href="${escapeHtml(safeCtaUrl)}" style="display:inline-block;background-color:#2547D0;color:#FFFFFF;font-size:14px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:10px;">
             ${escapeHtml(params.ctaLabel)}
           </a>
         </div>
         <p style="margin:12px 0 0 0;font-size:11px;color:#8A8F98;word-break:break-all;">
-          Lien direct : <a href="${escapeHtml(params.ctaUrl)}" style="color:#2547D0;">${escapeHtml(params.ctaUrl)}</a>
+          Lien direct : <a href="${escapeHtml(safeCtaUrl)}" style="color:#2547D0;">${escapeHtml(safeCtaUrl)}</a>
         </p>`
       : '';
 
@@ -123,7 +156,7 @@ function buildPulseEmailHtml(params: {
           <h1 style="margin:0 0 10px 0;font-size:21px;line-height:1.3;font-weight:700;color:#14161C;">${heading}</h1>
           <p style="margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#555B66;">${intro}</p>
 
-          ${params.bodyHtml || ''}
+          ${bodyBlock}
           ${metaHtml}
           ${ctaHtml}
 
@@ -237,13 +270,12 @@ export async function sendDirectUserEmail(params: {
   productName: string;
   senderName: string;
 }): Promise<EmailDeliveryResult> {
-  const safeMessage = escapeHtml(params.message).replace(/\n/g, '<br/>');
   const html = buildPulseEmailHtml({
     productName: params.productName,
     badge: 'Message admin',
     heading: params.subject,
     intro: `Bonjour ${params.name}, vous avez reçu un message de ${params.senderName} (${params.productName}) :`,
-    bodyHtml: `<div style="background-color:#FAFAF7;border:1px solid #E7E5DE;border-radius:10px;padding:16px;font-size:14px;line-height:1.65;color:#14161C;">${safeMessage}</div>`,
+    bodyText: params.message,
     footerNote: `Envoyé depuis le back-office PulseAdmin pour ${params.productName}.`,
   });
 

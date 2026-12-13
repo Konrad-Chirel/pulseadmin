@@ -1,9 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import {
-  hashPassword,
-  isOwnerAdminEmail,
-  setSessionCookie,
-} from '@/lib/auth';
+import { hashPassword, isOwnerAdminEmail, setSessionCookie } from '@/lib/auth';
 import {
   createActivityLog,
   getStoreState,
@@ -14,29 +10,52 @@ import {
   todayFrDate,
 } from '@/lib/db';
 import { hasAnyBackofficePermission, resolvePermissionsForRole } from '@/lib/rbac';
+import {
+  checkRateLimit,
+  getClientIp,
+  isEmailAllowedForDomains,
+  MAX_EMAIL_LENGTH,
+  parseJsonObject,
+  validatePasswordPolicy,
+  verifySameOrigin,
+} from '@/lib/security';
 import type { PlatformUser } from '@/types/pulseadmin';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
+  const csrfError = verifySameOrigin(request);
+  if (csrfError) return csrfError;
+
+  const ip = getClientIp(request);
+  if (!checkRateLimit(`register:ip:${ip}`, 8, 60_000)) {
+    return NextResponse.json(
+      { error: "Trop de tentatives d'inscription. Patientez une minute." },
+      { status: 429 }
+    );
+  }
+
+  const parsed = await parseJsonObject(request);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data;
+
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const remember = body.remember !== false;
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (name.length < 2 || name.length > 80) {
+    return NextResponse.json(
+      { error: 'Veuillez saisir votre nom complet (entre 2 et 80 caractères).' },
+      { status: 400 }
+    );
+  }
+  if (!rawEmail || rawEmail.length > MAX_EMAIL_LENGTH || !emailRegex.test(rawEmail)) {
+    return NextResponse.json({ error: 'Adresse e-mail invalide.' }, { status: 400 });
+  }
+
   try {
-    const body = await request.json();
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const password = typeof body.password === 'string' ? body.password : '';
-    const remember = body.remember !== false;
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (name.length < 2 || name.length > 80) {
-      return NextResponse.json(
-        { error: 'Veuillez saisir votre nom complet (au moins 2 caractères).' },
-        { status: 400 }
-      );
-    }
-    if (!rawEmail || !emailRegex.test(rawEmail)) {
-      return NextResponse.json({ error: 'Adresse e-mail invalide.' }, { status: 400 });
-    }
-
     const state = await getStoreState();
 
     if (!state.settings.authMethods.emailPassword) {
@@ -56,39 +75,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (state.settings.restrictDomains && state.settings.allowedDomains.length > 0) {
-      const allowed = state.settings.allowedDomains.some((dom) => {
-        const cleanDom = dom.trim().toLowerCase();
-        if (!cleanDom) return false;
-        const suffix = cleanDom.startsWith('@') ? cleanDom : `@${cleanDom}`;
-        return rawEmail.endsWith(suffix);
-      });
-      if (!allowed) {
-        return NextResponse.json(
-          {
-            error: `Seuls les domaines autorisés peuvent s'inscrire (${state.settings.allowedDomains.join(', ')}).`,
-          },
-          { status: 403 }
-        );
-      }
+    if (
+      state.settings.restrictDomains &&
+      state.settings.allowedDomains.length > 0 &&
+      !isEmailAllowedForDomains(rawEmail, state.settings.allowedDomains)
+    ) {
+      return NextResponse.json(
+        { error: "Votre domaine e-mail n'est pas autorisé sur cette plateforme." },
+        { status: 403 }
+      );
     }
 
-    const strong = state.settings.security.enforceStrongPassword;
-    const minLen = strong ? 8 : 6;
-    if (password.length < minLen) {
-      return NextResponse.json(
-        { error: `Le mot de passe doit contenir au moins ${minLen} caractères.` },
-        { status: 400 }
-      );
-    }
-    if (strong && (!/[A-Za-zÀ-ÿ]/.test(password) || !/[\d\W_]/.test(password))) {
-      return NextResponse.json(
-        {
-          error:
-            'Mot de passe trop faible : incluez au moins une lettre et un chiffre ou symbole.',
-        },
-        { status: 400 }
-      );
+    const policyError = validatePasswordPolicy(
+      password,
+      state.settings.security.enforceStrongPassword
+    );
+    if (policyError) {
+      return NextResponse.json({ error: policyError }, { status: 400 });
     }
 
     const exists =
@@ -96,17 +99,23 @@ export async function POST(request: NextRequest) {
       state.users.some((u) => u.email.toLowerCase() === rawEmail);
     if (exists) {
       return NextResponse.json(
-        { error: 'Un compte existe déjà avec cette adresse e-mail. Connectez-vous.' },
+        { error: 'Impossible de finaliser cette inscription. Essayez de vous connecter.' },
         { status: 409 }
       );
     }
 
     const passwordHash = hashPassword(password);
-    await saveUserCredential({
+    const savedCred = await saveUserCredential({
       email: rawEmail,
       passwordHash,
       provider: 'password',
     });
+    if (!savedCred) {
+      return NextResponse.json(
+        { error: 'Impossible de sauvegarder vos identifiants. Réessayez.' },
+        { status: 503 }
+      );
+    }
 
     const defaultRole =
       state.roles.find((r) => r.isDefault) ||
@@ -138,6 +147,7 @@ export async function POST(request: NextRequest) {
       sessionsMonth: isPending ? 0 : 1,
       completedCourses: 0,
       supportTickets: 0,
+      sessionVersion: 0,
       recentEvents: [
         {
           title: isPending
@@ -167,7 +177,7 @@ export async function POST(request: NextRequest) {
     state.users = [newUser, ...state.users];
     state.logs = [log, ...state.logs];
     state.notifAllRead = false;
-    const nextState = await saveStoreState(state);
+    await saveStoreState(state);
 
     if (isPending) {
       return NextResponse.json(
@@ -189,24 +199,38 @@ export async function POST(request: NextRequest) {
       name: newUser.name,
       initials: newUser.initials,
       role: newUser.roleLabel,
+      sv: 0,
     };
 
     const res = NextResponse.json(
       {
         success: true,
         pendingApproval: false,
-        admin: { ...sessionData, roleId: newUser.roleId },
+        admin: {
+          email: sessionData.email,
+          name: sessionData.name,
+          initials: sessionData.initials,
+          role: sessionData.role,
+          roleId: newUser.roleId,
+        },
         permissions,
         isSuperAdmin: false,
         hasBackofficeAccess,
         memberProfile: newUser,
-        state: hasBackofficeAccess ? nextState : undefined,
       },
       { status: 201 }
     );
-    setSessionCookie(res, sessionData, remember);
+    setSessionCookie(
+      res,
+      sessionData,
+      remember,
+      state.settings.security.sessionTimeoutHours
+    );
     return res;
   } catch {
-    return NextResponse.json({ error: "Impossible de créer le compte." }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Service temporairement indisponible.' },
+      { status: 503 }
+    );
   }
 }

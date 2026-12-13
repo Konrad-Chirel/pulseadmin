@@ -1,13 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import {
-  INITIAL_ALERTS,
-  INITIAL_LOGS,
-  INITIAL_ROLES,
-  INITIAL_SETTINGS,
-  INITIAL_USERS,
-} from '@/data/seedData';
+import { INITIAL_SETTINGS } from '@/data/seedData';
 import type {
   ActivityLog,
   AdminProfile,
@@ -128,17 +122,18 @@ interface PulseAdminContextValue {
 }
 
 const DEFAULT_ADMIN: AdminProfile = {
-  name: 'Konrad Mdg',
-  initials: 'KM',
-  email: 'mdgkonrad@gmail.com',
-  role: 'Super admin',
+  name: 'Administrateur',
+  initials: 'AD',
+  email: '',
+  role: 'Utilisateur',
 };
 
 const PulseAdminContext = createContext<PulseAdminContextValue | null>(null);
 
 function downloadCsv(filename: string, headers: string[], rows: string[][]) {
   const escapeCell = (val: string) => {
-    const safe = /^[=+\-@]/.test(val) ? `'${val}` : val;
+    const cleaned = val.replace(/\r/g, ' ');
+    const safe = /^[\s\u0000-\u001F]*[=+\-@]/.test(cleaned) ? `'${cleaned}` : cleaned;
     return `"${safe.replace(/"/g, '""')}"`;
   };
   const csv = [
@@ -167,10 +162,10 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
   const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
   const [storageBackend, setStorageBackend] = useState<'supabase' | 'file' | 'memory'>('file');
   const [admin, setAdmin] = useState<AdminProfile>(DEFAULT_ADMIN);
-  const [users, setUsers] = useState<PlatformUser[]>(INITIAL_USERS);
-  const [roles, setRoles] = useState<RoleItem[]>(INITIAL_ROLES);
-  const [logs, setLogs] = useState<ActivityLog[]>(INITIAL_LOGS);
-  const [alerts, setAlerts] = useState<SecurityAlert[]>(INITIAL_ALERTS);
+  const [users, setUsers] = useState<PlatformUser[]>([]);
+  const [roles, setRoles] = useState<RoleItem[]>([]);
+  const [logs, setLogs] = useState<ActivityLog[]>([]);
+  const [alerts, setAlerts] = useState<SecurityAlert[]>([]);
   const [settings, setSettings] = useState<PlatformSettings>(INITIAL_SETTINGS);
   const [notifAllRead, setNotifAllRead] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -381,6 +376,11 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
     setIsSuperAdmin(false);
     setPermissions(DEFAULT_PERMISSIONS);
     setMemberProfile(null);
+    setAdmin(DEFAULT_ADMIN);
+    setUsers([]);
+    setRoles([]);
+    setLogs([]);
+    setAlerts([]);
   }, []);
 
   const requestAdminPasswordReset = useCallback(
@@ -872,9 +872,10 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
 
   const exportFullBackup = useCallback(async () => {
     try {
-      const res = await fetch('/api/backup');
+      const res = await fetch('/api/backup', { method: 'POST' });
       if (!res.ok) {
-        pushToast('Export impossible', { tone: 'danger' });
+        const data = await res.json().catch(() => ({}));
+        pushToast(data.error || 'Export réservé au Super administrateur', { tone: 'danger' });
         return;
       }
       const blob = await res.blob();
@@ -895,6 +896,10 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
 
   const exportUsersCsv = useCallback(
     (subset?: PlatformUser[]) => {
+      if (!isSuperAdmin && !permissions.export_csv) {
+        pushToast('Votre rôle ne dispose pas de la permission Exporter (CSV).', { tone: 'danger' });
+        return;
+      }
       const list = subset ?? users;
       downloadCsv(
         `pulseadmin-utilisateurs-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -912,11 +917,15 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       );
       pushToast(`Export CSV généré (${list.length} utilisateurs)`, { tone: 'success' });
     },
-    [users, pushToast]
+    [users, isSuperAdmin, permissions.export_csv, pushToast]
   );
 
   const exportLogsCsv = useCallback(
     (subset?: ActivityLog[]) => {
+      if (!isSuperAdmin && !permissions.export_csv) {
+        pushToast('Votre rôle ne dispose pas de la permission Exporter (CSV).', { tone: 'danger' });
+        return;
+      }
       const list = subset ?? logs;
       downloadCsv(
         `pulseadmin-journal-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -933,11 +942,11 @@ export function PulseAdminProvider({ children }: { children: React.ReactNode }) 
       );
       pushToast(`Export CSV du journal généré (${list.length} actions)`, { tone: 'success' });
     },
-    [logs, pushToast]
+    [logs, isSuperAdmin, permissions.export_csv, pushToast]
   );
 
   const totalUsersDisplayCount = useMemo(
-    () => 1248 + (users.length - INITIAL_USERS.length),
+    () => (users.length > 0 ? 1248 + (users.length - 14) : 0),
     [users.length]
   );
 

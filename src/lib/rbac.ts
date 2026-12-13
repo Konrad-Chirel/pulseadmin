@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { getSessionFromRequest, isOwnerAdminEmail, type SessionPayload } from '@/lib/auth';
 import { makeInitials, type PulseAdminStoreState } from '@/lib/db';
+import { verifySameOrigin } from '@/lib/security';
 import type { PermissionKey, PlatformUser, RoleItem } from '@/types/pulseadmin';
 
 export const FULL_PERMISSIONS: Record<PermissionKey, boolean> = {
@@ -23,7 +24,7 @@ export const EMPTY_PERMISSIONS: Record<PermissionKey, boolean> = {
 
 export interface ActorContext {
   session: SessionPayload;
-  user: PlatformUser | null;
+  user: PlatformUser;
   roleId: string;
   roleLabel: string;
   name: string;
@@ -73,61 +74,86 @@ export function resolveActorFromSession(
   session: SessionPayload | null,
   state: PulseAdminStoreState
 ): ActorContext | null {
-  if (!session) return null;
+  if (!session || !session.email) return null;
 
   const email = session.email.trim().toLowerCase();
   const ownerOverride = isOwnerAdminEmail(email);
-  const matchedUser = state.users.find((u) => u.email.toLowerCase() === email) ?? null;
+  const matchedUser = state.users.find((u) => u.email.toLowerCase() === email);
 
-  // Revoke live access immediately if a non-owner account was suspended or set back to pending
-  if (!ownerOverride && matchedUser && matchedUser.status !== 'Actif') {
+  // Strictly require an existing user in state.users — never trust arbitrary session.role claims
+  if (!matchedUser) {
     return null;
   }
 
-  let roleId = 'user';
-  let roleLabel = 'Utilisateur';
-
-  if (ownerOverride) {
-    roleId = 'super_admin';
-    roleLabel = 'Super admin';
-  } else if (matchedUser) {
-    roleId = matchedUser.roleId;
-    const roleObj = state.roles.find((r) => r.id === matchedUser.roleId);
-    roleLabel = roleObj?.name || matchedUser.roleLabel;
-  } else {
-    const matchedRole = state.roles.find(
-      (r) => r.name.toLowerCase() === session.role.trim().toLowerCase()
-    );
-    if (matchedRole) {
-      roleId = matchedRole.id;
-      roleLabel = matchedRole.name;
-    }
+  // Revoke live access immediately if a non-owner account is suspended/pending/invited
+  if (!ownerOverride && matchedUser.status !== 'Actif') {
+    return null;
   }
+
+  // Enforce sessionVersion revocation (password reset, suspension, or role change invalidates old cookies)
+  const currentSv = matchedUser.sessionVersion ?? 0;
+  if (typeof session.sv === 'number' && session.sv !== currentSv) {
+    return null;
+  }
+  if (currentSv > 0 && typeof session.sv !== 'number') {
+    return null;
+  }
+
+  const roleId = ownerOverride ? 'super_admin' : matchedUser.roleId;
+  const roleObj = state.roles.find((r) => r.id === roleId);
+  const roleLabel = ownerOverride ? 'Super admin' : roleObj?.name || matchedUser.roleLabel;
 
   const isSuperAdmin = ownerOverride || roleId === 'super_admin';
   const permissions = resolvePermissionsForRole(roleId, state.roles, ownerOverride);
   const hasBackofficeAccess = hasAnyBackofficePermission(permissions, isSuperAdmin);
 
-  const name = matchedUser?.name || session.name;
-  const initials = matchedUser?.initials || session.initials || makeInitials(name);
+  const name = matchedUser.name;
+  const initials = matchedUser.initials || makeInitials(name);
 
   return {
     session: {
       ...session,
       name,
       initials,
-      email: matchedUser?.email || session.email,
+      email: matchedUser.email,
       role: roleLabel,
+      sv: currentSv,
     },
     user: matchedUser,
     roleId,
     roleLabel,
     name,
     initials,
-    email: matchedUser?.email || session.email,
+    email: matchedUser.email,
     permissions,
     isSuperAdmin,
     hasBackofficeAccess,
+  };
+}
+
+/**
+ * Filters workspace state according to the actor's live RBAC permissions.
+ * Applied to both GET /api/state and every mutating API response.
+ */
+export function scopeStateForActor(
+  state: PulseAdminStoreState,
+  actor: ActorContext
+): PulseAdminStoreState {
+  const canViewUsers = actor.isSuperAdmin || actor.permissions.view_users;
+  const canViewLogs = actor.isSuperAdmin || actor.permissions.view_audit_logs;
+  const canEditSettings = actor.isSuperAdmin || actor.permissions.edit_settings;
+
+  return {
+    ...state,
+    users: canViewUsers ? state.users : [actor.user],
+    logs: canViewLogs ? state.logs : [],
+    alerts: canViewLogs ? state.alerts : [],
+    settings: canEditSettings
+      ? state.settings
+      : {
+          ...state.settings,
+          apiKeySuffix: '••••',
+        },
   };
 }
 
@@ -136,6 +162,12 @@ export function requireActor(
   state: PulseAdminStoreState,
   requirement?: 'backoffice' | 'super_admin' | PermissionKey
 ): { actor: ActorContext; errorResponse?: never } | { actor?: never; errorResponse: NextResponse } {
+  const method = request.method.toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+    const csrfError = verifySameOrigin(request);
+    if (csrfError) return { errorResponse: csrfError };
+  }
+
   const session = getSessionFromRequest(request);
   const actor = resolveActorFromSession(session, state);
 
@@ -179,7 +211,7 @@ export function requireActor(
   if (!actor.isSuperAdmin && !actor.permissions[requirement]) {
     return {
       errorResponse: NextResponse.json(
-        { error: "Votre rôle ne dispose pas de la permission requise pour cette action." },
+        { error: 'Votre rôle ne dispose pas de la permission requise pour cette action.' },
         { status: 403 }
       ),
     };

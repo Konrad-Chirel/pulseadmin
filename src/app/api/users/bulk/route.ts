@@ -1,12 +1,17 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
-import { isProtectedSuperAdminTarget, requireActor } from '@/lib/rbac';
+import { isProtectedSuperAdminTarget, requireActor, scopeStateForActor } from '@/lib/rbac';
+import { ALLOWED_USER_STATUSES, parseJsonObject } from '@/lib/security';
 import type { UserStatus } from '@/types/pulseadmin';
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const userIds: string[] = Array.isArray(body.userIds) ? body.userIds : [];
+    const parsed = await parseJsonObject(request);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data;
+    const userIds: string[] = Array.isArray(body.userIds)
+      ? body.userIds.filter((x): x is string => typeof x === 'string').slice(0, 100)
+      : [];
     const action = typeof body.action === 'string' ? body.action : '';
 
     if (userIds.length === 0) {
@@ -22,6 +27,9 @@ export async function POST(request: NextRequest) {
       const session = actor.session;
 
       const status = body.status as UserStatus;
+      if (typeof status !== 'string' || !ALLOWED_USER_STATUSES.has(status)) {
+        return NextResponse.json({ error: 'Statut utilisateur invalide.' }, { status: 400 });
+      }
       const eligibleIds = state.users
         .filter((u) => userIds.includes(u.id) && (actor.isSuperAdmin || !isProtectedSuperAdminTarget(u)))
         .map((u) => u.id);
@@ -33,7 +41,15 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      state.users = state.users.map((u) => (eligibleIds.includes(u.id) ? { ...u, status } : u));
+      state.users = state.users.map((u) =>
+        eligibleIds.includes(u.id)
+          ? {
+              ...u,
+              status,
+              sessionVersion: status === 'Suspendu' ? (u.sessionVersion ?? 0) + 1 : u.sessionVersion,
+            }
+          : u
+      );
       const log = createActivityLog(session, {
         verb: status === 'Suspendu' ? 'a suspendu' : 'a activé',
         targetName: `${eligibleIds.length} comptes sélectionnés`,
@@ -46,7 +62,7 @@ export async function POST(request: NextRequest) {
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, state: nextState });
+      return NextResponse.json({ success: true, state: scopeStateForActor(nextState, actor) });
     }
 
     if (action === 'role') {
@@ -78,7 +94,14 @@ export async function POST(request: NextRequest) {
       }
 
       state.users = state.users.map((u) =>
-        eligibleIds.includes(u.id) ? { ...u, roleId: nextRole.id, roleLabel: nextRole.name } : u
+        eligibleIds.includes(u.id)
+          ? {
+              ...u,
+              roleId: nextRole.id,
+              roleLabel: nextRole.name,
+              sessionVersion: (u.sessionVersion ?? 0) + 1,
+            }
+          : u
       );
       const log = createActivityLog(session, {
         verb: 'a attribué le rôle',
@@ -93,7 +116,11 @@ export async function POST(request: NextRequest) {
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, roleName: nextRole.name, state: nextState });
+      return NextResponse.json({
+        success: true,
+        roleName: nextRole.name,
+        state: scopeStateForActor(nextState, actor),
+      });
     }
 
     return NextResponse.json({ error: 'Action groupée inconnue.' }, { status: 400 });

@@ -1,12 +1,10 @@
-import crypto from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import {
-  DEFAULT_DEMO_SESSION,
+  generateJti,
   getOriginFromRequest,
   isOwnerAdminEmail,
-  isShareableDemoAdminEmail,
+  runDummyPasswordCheck,
   setSessionCookie,
-  SHAREABLE_DEMO_ADMIN,
   signToken,
   verifyPassword,
 } from '@/lib/auth';
@@ -19,33 +17,62 @@ import {
   saveStoreState,
 } from '@/lib/db';
 import { checkEmailRateLimit, sendMagicLinkEmail } from '@/lib/email';
-import { hasAnyBackofficePermission, resolvePermissionsForRole } from '@/lib/rbac';
+import {
+  hasAnyBackofficePermission,
+  resolveActorFromSession,
+  resolvePermissionsForRole,
+  scopeStateForActor,
+} from '@/lib/rbac';
+import {
+  checkRateLimit,
+  clearFailedLogins,
+  getClientIp,
+  isLoginLockedOut,
+  MAX_EMAIL_LENGTH,
+  MAX_PASSWORD_LENGTH,
+  parseJsonObject,
+  recordFailedLogin,
+  verifySameOrigin,
+} from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
 
-function timingSafeStringEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
+const GENERIC_MAGIC_MESSAGE =
+  'Si un compte actif correspond à cette adresse, un lien magique a été envoyé par e-mail.';
 
 export async function POST(request: NextRequest) {
+  const csrfError = verifySameOrigin(request);
+  if (csrfError) return csrfError;
+
+  const ip = getClientIp(request);
+  if (!checkRateLimit(`login:ip:${ip}`, 20, 60_000)) {
+    return NextResponse.json(
+      { error: 'Trop de tentatives de connexion. Patientez une minute.' },
+      { status: 429 }
+    );
+  }
+
+  const parsed = await parseJsonObject(request);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data;
+
+  const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  const remember = body.remember !== false;
+  const method = typeof body.method === 'string' ? body.method : 'password';
+
+  if (
+    !rawEmail ||
+    rawEmail.length > MAX_EMAIL_LENGTH ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+  ) {
+    return NextResponse.json({ error: 'Adresse e-mail invalide.' }, { status: 400 });
+  }
+
   try {
-    const body = await request.json();
-    const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const password = typeof body.password === 'string' ? body.password : '';
-    const remember = body.remember !== false;
-    const method = typeof body.method === 'string' ? body.method : 'password';
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!rawEmail || !emailRegex.test(rawEmail)) {
-      return NextResponse.json({ error: 'Adresse e-mail invalide.' }, { status: 400 });
-    }
-
     const state = await getStoreState();
 
-    // Magic Link flow: sends a REAL email containing a signed 15-minute link!
+    // Magic Link flow: sends a real single-use signed email link; NEVER returns magicUrl in JSON
     if (method === 'magic') {
       if (!state.settings.authMethods.magicLink) {
         return NextResponse.json(
@@ -60,39 +87,60 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const token = signToken({ kind: 'magic', email: rawEmail }, 15 * 60);
+      const matched = state.users.find(
+        (u) => u.email.toLowerCase() === rawEmail && u.status === 'Actif'
+      );
+      if (!matched) {
+        return NextResponse.json({
+          success: true,
+          magicSent: true,
+          message: GENERIC_MAGIC_MESSAGE,
+        });
+      }
+
+      const token = signToken(
+        { kind: 'magic', jti: generateJti(), email: matched.email },
+        15 * 60
+      );
       const origin = getOriginFromRequest(request);
       const magicUrl = `${origin}/api/auth/magic?token=${encodeURIComponent(token)}`;
 
       const emailResult = await sendMagicLinkEmail({
-        to: rawEmail,
+        to: matched.email,
         productName: state.settings.productName,
         magicUrl,
       });
 
-      const log = createActivityLog(DEFAULT_DEMO_SESSION, {
-        verb: 'a généré un lien magique pour',
-        targetName: rawEmail,
-        subtitle: emailResult.delivered
-          ? 'E-mail envoyé via Resend · Valable 15 min'
-          : emailResult.warning || 'Lien temporaire généré · Valable 15 min',
-        category: 'Connexions',
-        changeFrom: 'Hors ligne',
-        changeTo: 'Lien magique envoyé',
-        reason: 'Demande de connexion sans mot de passe',
-      });
+      const log = createActivityLog(
+        { name: matched.name, initials: matched.initials, role: matched.roleLabel },
+        {
+          verb: 'a demandé un lien magique pour',
+          targetName: matched.email,
+          subtitle: emailResult.delivered
+            ? 'E-mail envoyé via Resend · Usage unique (15 min)'
+            : 'Lien généré · Livraison e-mail non confirmée',
+          category: 'Connexions',
+          changeFrom: 'Hors ligne',
+          changeTo: 'Lien magique envoyé',
+          reason: 'Demande de connexion sans mot de passe',
+        }
+      );
       state.logs = [log, ...state.logs];
       await saveStoreState(state);
 
       return NextResponse.json({
         success: true,
         magicSent: true,
-        magicUrl,
-        emailResult,
+        message: GENERIC_MAGIC_MESSAGE,
+        emailResult: {
+          delivered: emailResult.delivered,
+          provider: emailResult.provider,
+          warning: emailResult.delivered ? undefined : emailResult.warning,
+        },
       });
     }
 
-    // Classic Email + Password sign-in (verified against scrypt hash in PostgreSQL)
+    // Classic Email + Password sign-in
     if (!state.settings.authMethods.emailPassword) {
       return NextResponse.json(
         { error: 'La connexion par e-mail et mot de passe est désactivée dans les paramètres.' },
@@ -100,119 +148,116 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!password) {
-      return NextResponse.json({ error: 'Veuillez saisir votre mot de passe.' }, { status: 400 });
+    if (!password || password.length > MAX_PASSWORD_LENGTH) {
+      return NextResponse.json({ error: 'Identifiants invalides.' }, { status: 400 });
+    }
+
+    const lockout = isLoginLockedOut(rawEmail);
+    if (lockout.locked) {
+      return NextResponse.json(
+        {
+          error: `Trop de tentatives échouées. Compte temporairement verrouillé (${Math.ceil(
+            lockout.retryAfterSec / 60
+          )} min).`,
+        },
+        { status: 429 }
+      );
     }
 
     const matchedUser = state.users.find((u) => u.email.toLowerCase() === rawEmail);
-    const isOwner = isOwnerAdminEmail(rawEmail);
-    const isDemoAdmin = isShareableDemoAdminEmail(rawEmail);
+    const credential = matchedUser ? await getUserCredential(rawEmail) : null;
 
-    if (matchedUser) {
-      if (!isOwner && matchedUser.status === 'Suspendu') {
-        return NextResponse.json(
-          { error: 'Ce compte est suspendu. Contactez un Super administrateur.' },
-          { status: 403 }
-        );
-      }
-      if (!isOwner && matchedUser.status === 'En attente') {
-        return NextResponse.json(
-          { error: "Votre compte est en attente de validation par un administrateur." },
-          { status: 403 }
-        );
-      }
-      if (!isOwner && matchedUser.status === 'Invité') {
-        return NextResponse.json(
-          { error: "Veuillez d'abord activer votre compte via le lien d'invitation reçu par e-mail." },
-          { status: 403 }
-        );
-      }
+    // Verify password BEFORE disclosing account status to prevent account/status enumeration & timing side-channels
+    let passwordValid = false;
+    if (matchedUser && credential?.passwordHash) {
+      passwordValid = verifyPassword(password, credential.passwordHash);
+    } else {
+      runDummyPasswordCheck(password);
     }
 
-    const credential = await getUserCredential(rawEmail);
-
-    if (credential?.passwordHash) {
-      const valid = verifyPassword(password, credential.passwordHash);
-      if (!valid) {
-        return NextResponse.json(
-          { error: 'Adresse e-mail ou mot de passe incorrect.' },
-          { status: 401 }
+    if (!matchedUser || !passwordValid) {
+      const { lockedNow } = recordFailedLogin(rawEmail, state.settings.security.maxLoginAttempts);
+      if (lockedNow && matchedUser) {
+        const alertLog = createActivityLog(
+          { name: 'Système', initials: 'SY', role: 'Sécurité' },
+          {
+            verb: 'a bloqué temporairement les tentatives sur',
+            targetName: matchedUser.email,
+            subtitle: `${state.settings.security.maxLoginAttempts} tentatives échouées consécutives`,
+            category: 'Sécurité',
+            changeFrom: 'Tentatives multiples',
+            changeTo: 'Verrouillage 15 min',
+            reason: 'Protection anti brute-force',
+          }
         );
+        state.logs = [alertLog, ...state.logs];
+        await saveStoreState(state);
       }
-    } else if (isDemoAdmin) {
-      if (!timingSafeStringEqual(password, SHAREABLE_DEMO_ADMIN.defaultPassword)) {
-        return NextResponse.json(
-          { error: 'Adresse e-mail ou mot de passe incorrect.' },
-          { status: 401 }
-        );
-      }
-    } else if (credential?.provider === 'google') {
-      return NextResponse.json(
-        {
-          error:
-            'Ce compte est lié à Google. Cliquez sur « Continuer avec Google » ou utilisez « Mot de passe oublié » pour définir un mot de passe.',
-        },
-        { status: 401 }
-      );
-    } else {
       return NextResponse.json(
         { error: 'Adresse e-mail ou mot de passe incorrect.' },
         { status: 401 }
       );
     }
 
-    const t = nowTimeString();
-    if (matchedUser) {
-      state.users = state.users.map((u) =>
-        u.id === matchedUser.id
-          ? {
-              ...u,
-              lastActive: "à l'instant",
-              lastActiveMinutes: 0,
-              sessionsMonth: u.sessionsMonth + 1,
-              recentEvents: [
-                {
-                  title: 'Connexion réussie (e-mail & mot de passe)',
-                  detail: 'Mot de passe vérifié · Session HttpOnly',
-                  time: `Aujourd'hui · ${t}`,
-                },
-                ...u.recentEvents,
-              ],
-            }
-          : u
+    const isOwner = isOwnerAdminEmail(rawEmail);
+    if (!isOwner && matchedUser.status === 'Suspendu') {
+      return NextResponse.json(
+        { error: 'Ce compte est suspendu. Contactez un Super administrateur.' },
+        { status: 403 }
+      );
+    }
+    if (!isOwner && matchedUser.status === 'En attente') {
+      return NextResponse.json(
+        { error: "Votre compte est en attente de validation par un administrateur." },
+        { status: 403 }
+      );
+    }
+    if (!isOwner && matchedUser.status === 'Invité') {
+      return NextResponse.json(
+        { error: "Veuillez d'abord activer votre compte via le lien d'invitation reçu par e-mail." },
+        { status: 403 }
       );
     }
 
-    const resolvedRoleId = isOwner
-      ? 'super_admin'
-      : matchedUser?.roleId || (isDemoAdmin ? SHAREABLE_DEMO_ADMIN.roleId : 'user');
+    clearFailedLogins(rawEmail);
+
+    const t = nowTimeString();
+    state.users = state.users.map((u) =>
+      u.id === matchedUser.id
+        ? {
+            ...u,
+            lastActive: "à l'instant",
+            lastActiveMinutes: 0,
+            sessionsMonth: u.sessionsMonth + 1,
+            recentEvents: [
+              {
+                title: 'Connexion réussie (e-mail & mot de passe)',
+                detail: 'Mot de passe vérifié · Session HttpOnly',
+                time: `Aujourd'hui · ${t}`,
+              },
+              ...u.recentEvents,
+            ],
+          }
+        : u
+    );
+
+    const resolvedRoleId = isOwner ? 'super_admin' : matchedUser.roleId;
     const resolvedRoleObj = state.roles.find((r) => r.id === resolvedRoleId);
     const resolvedRoleLabel = isOwner
       ? 'Super admin'
-      : resolvedRoleObj?.name || matchedUser?.roleLabel || (isDemoAdmin ? 'Admin' : 'Utilisateur');
+      : resolvedRoleObj?.name || matchedUser.roleLabel;
 
     const permissions = resolvePermissionsForRole(resolvedRoleId, state.roles, isOwner);
     const isSuperAdmin = isOwner || resolvedRoleId === 'super_admin';
     const hasBackofficeAccess = hasAnyBackofficePermission(permissions, isSuperAdmin);
 
-    const sessionData = matchedUser
-      ? {
-          email: matchedUser.email,
-          name: matchedUser.name,
-          initials: matchedUser.initials || makeInitials(matchedUser.name),
-          role: resolvedRoleLabel,
-        }
-      : isDemoAdmin
-        ? {
-            email: SHAREABLE_DEMO_ADMIN.email,
-            name: SHAREABLE_DEMO_ADMIN.name,
-            initials: SHAREABLE_DEMO_ADMIN.initials,
-            role: resolvedRoleLabel,
-          }
-        : {
-            ...DEFAULT_DEMO_SESSION,
-            email: rawEmail,
-          };
+    const sessionData = {
+      email: matchedUser.email,
+      name: matchedUser.name,
+      initials: matchedUser.initials || makeInitials(matchedUser.name),
+      role: resolvedRoleLabel,
+      sv: matchedUser.sessionVersion ?? 0,
+    };
 
     const log = createActivityLog(sessionData, {
       verb: "s'est connecté via",
@@ -227,18 +272,37 @@ export async function POST(request: NextRequest) {
     state.notifAllRead = false;
     const nextState = await saveStoreState(state);
 
+    const actor = resolveActorFromSession(
+      { ...sessionData, exp: Math.floor(Date.now() / 1000) + 3600 },
+      nextState
+    );
+
     const res = NextResponse.json({
       success: true,
-      admin: { ...sessionData, roleId: resolvedRoleId },
+      admin: {
+        email: sessionData.email,
+        name: sessionData.name,
+        initials: sessionData.initials,
+        role: sessionData.role,
+        roleId: resolvedRoleId,
+      },
       permissions,
       isSuperAdmin,
       hasBackofficeAccess,
-      memberProfile: matchedUser ?? null,
-      state: hasBackofficeAccess ? nextState : undefined,
+      memberProfile: nextState.users.find((u) => u.id === matchedUser.id) ?? matchedUser,
+      state: hasBackofficeAccess && actor ? scopeStateForActor(nextState, actor) : undefined,
     });
-    setSessionCookie(res, sessionData, remember);
+    setSessionCookie(
+      res,
+      sessionData,
+      remember,
+      state.settings.security.sessionTimeoutHours
+    );
     return res;
   } catch {
-    return NextResponse.json({ error: 'Requête de connexion invalide.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Service temporairement indisponible.' },
+      { status: 503 }
+    );
   }
 }

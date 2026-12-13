@@ -57,20 +57,12 @@ create table if not exists public.pulse_settings (
   updated_at timestamptz not null default now()
 );
 
--- Activer Row Level Security (accès réservé aux administrateurs authentifiés)
+-- Activer Row Level Security (accès direct bloqué côté client ; accès uniquement serveur)
 alter table public.pulse_roles enable row level security;
 alter table public.pulse_users enable row level security;
 alter table public.pulse_activity_logs enable row level security;
 alter table public.pulse_settings enable row level security;
-
-create policy "Admins authentifiés - lecture rôles" on public.pulse_roles
-  for all to authenticated using (true) with check (true);
-create policy "Admins authentifiés - gestion utilisateurs" on public.pulse_users
-  for all to authenticated using (true) with check (true);
-create policy "Admins authentifiés - journal d'activité" on public.pulse_activity_logs
-  for all to authenticated using (true) with check (true);
-create policy "Admins authentifiés - paramètres" on public.pulse_settings
-  for all to authenticated using (true) with check (true);
+revoke all on table public.pulse_roles, public.pulse_users, public.pulse_activity_logs, public.pulse_settings from public, anon, authenticated;
 
 -- Table d'état synchronisé utilisée par le backend Next.js (/api/*)
 -- Accès direct bloqué côté client (RLS actif + REVOKE ALL) ; lecture/écriture via
@@ -281,3 +273,55 @@ revoke all on function public.pulse_get_credential(text, text) from public;
 revoke all on function public.pulse_upsert_credential(text, text, text, text, text) from public;
 grant execute on function public.pulse_get_credential(text, text) to anon, authenticated, service_role;
 grant execute on function public.pulse_upsert_credential(text, text, text, text, text) to anon, authenticated, service_role;
+
+-- Suivi des jetons à usage unique (invitation, réinitialisation, lien magique)
+create table if not exists pulse_private.used_tokens (
+  jti text primary key,
+  expires_at timestamptz not null,
+  consumed_at timestamptz not null default now()
+);
+
+alter table pulse_private.used_tokens enable row level security;
+revoke all on table pulse_private.used_tokens from public, anon, authenticated;
+
+create or replace function public.pulse_consume_token(
+  p_secret text,
+  p_jti text,
+  p_expires_at timestamptz
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_expected text;
+  v_given text;
+  v_inserted int;
+begin
+  select value_sha256 into v_expected
+  from pulse_private.config
+  where key = 'api_secret';
+
+  v_given := pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(coalesce(p_secret, ''), 'UTF8')),
+    'hex'
+  );
+
+  if v_expected is null or v_given is distinct from v_expected then
+    raise exception 'unauthorized' using errcode = '42501';
+  end if;
+
+  delete from pulse_private.used_tokens where expires_at < now();
+
+  insert into pulse_private.used_tokens (jti, expires_at, consumed_at)
+  values (p_jti, p_expires_at, now())
+  on conflict (jti) do nothing;
+
+  get diagnostics v_inserted = row_count;
+  return v_inserted = 1;
+end;
+$$;
+
+revoke all on function public.pulse_consume_token(text, text, timestamptz) from public;
+grant execute on function public.pulse_consume_token(text, text, timestamptz) to anon, authenticated, service_role;

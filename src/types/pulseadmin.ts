@@ -46,6 +46,7 @@ export interface PlatformUser {
   sessionsMonth: number;
   completedCourses: number;
   supportTickets: number;
+  sessionVersion?: number;
   recentEvents: {
     title: string;
     detail: string;

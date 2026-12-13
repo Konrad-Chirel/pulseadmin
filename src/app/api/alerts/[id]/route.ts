@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createActivityLog, getStoreState, nowTimeString, saveStoreState } from '@/lib/db';
-import { isProtectedSuperAdminTarget, requireActor } from '@/lib/rbac';
+import { isProtectedSuperAdminTarget, requireActor, scopeStateForActor } from '@/lib/rbac';
+import { parseJsonObject } from '@/lib/security';
 
 export async function POST(
   request: NextRequest,
@@ -8,7 +9,9 @@ export async function POST(
 ) {
   const { id } = await context.params;
   try {
-    const body = await request.json();
+    const parsed = await parseJsonObject(request);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data;
     const suspendAccount = Boolean(body.suspendAccount);
     const state = await getStoreState();
 
@@ -85,7 +88,11 @@ export async function POST(
 
     state.notifAllRead = false;
     const nextState = await saveStoreState(state);
-    return NextResponse.json({ success: true, suspendAccount, state: nextState });
+    return NextResponse.json({
+      success: true,
+      suspendAccount,
+      state: scopeStateForActor(nextState, actor),
+    });
   } catch {
     return NextResponse.json({ error: 'Requête invalide.' }, { status: 400 });
   }

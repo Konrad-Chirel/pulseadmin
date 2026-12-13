@@ -1,13 +1,14 @@
 import crypto from 'crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
-import { requireActor } from '@/lib/rbac';
+import { requireActor, scopeStateForActor } from '@/lib/rbac';
 
 export async function POST(request: NextRequest) {
   const state = await getStoreState();
   const auth = requireActor(request, state, 'edit_settings');
   if (auth.errorResponse) return auth.errorResponse;
-  const session = auth.actor.session;
+  const { actor } = auth;
+  const session = actor.session;
   const prevSuffix = state.settings.apiKeySuffix || '92f1';
   const rawKey = `sk_live_${crypto.randomBytes(18).toString('hex')}`;
   const nextSuffix = rawKey.slice(-4);
@@ -35,6 +36,6 @@ export async function POST(request: NextRequest) {
     success: true,
     apiKeySuffix: nextSuffix,
     fullKey: rawKey,
-    state: nextState,
+    state: scopeStateForActor(nextState, actor),
   });
 }

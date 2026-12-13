@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createActivityLog, getStoreState, saveStoreState } from '@/lib/db';
-import { requireActor } from '@/lib/rbac';
+import { requireActor, scopeStateForActor } from '@/lib/rbac';
+import { ALLOWED_PERMISSION_KEYS, parseJsonObject } from '@/lib/security';
 import { PERMISSIONS_META } from '@/data/seedData';
 import type { PermissionKey } from '@/types/pulseadmin';
 
@@ -13,9 +14,12 @@ export async function PATCH(
     const state = await getStoreState();
     const auth = requireActor(request, state, 'super_admin');
     if (auth.errorResponse) return auth.errorResponse;
-    const session = auth.actor.session;
+    const { actor } = auth;
+    const session = actor.session;
 
-    const body = await request.json();
+    const parsed = await parseJsonObject(request);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data;
     const target = state.roles.find((r) => r.id === id);
 
     if (!target) {
@@ -27,6 +31,9 @@ export async function PATCH(
 
     if (body.action === 'toggle_permission') {
       const permission = body.permission as PermissionKey;
+      if (typeof permission !== 'string' || !ALLOWED_PERMISSION_KEYS.has(permission)) {
+        return NextResponse.json({ error: 'Clé de permission invalide.' }, { status: 400 });
+      }
       const nextVal = !target.permissions[permission];
       const permLabel = PERMISSIONS_META.find((p) => p.key === permission)?.title ?? permission;
 
@@ -45,7 +52,7 @@ export async function PATCH(
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, state: nextState });
+      return NextResponse.json({ success: true, state: scopeStateForActor(nextState, actor) });
     }
 
     if (body.action === 'rename') {
@@ -66,7 +73,7 @@ export async function PATCH(
       state.logs = [log, ...state.logs];
       state.notifAllRead = false;
       const nextState = await saveStoreState(state);
-      return NextResponse.json({ success: true, state: nextState });
+      return NextResponse.json({ success: true, state: scopeStateForActor(nextState, actor) });
     }
 
     return NextResponse.json({ error: 'Action rôle inconnue.' }, { status: 400 });
@@ -83,7 +90,8 @@ export async function DELETE(
   const state = await getStoreState();
   const auth = requireActor(request, state, 'super_admin');
   if (auth.errorResponse) return auth.errorResponse;
-  const session = auth.actor.session;
+  const { actor } = auth;
+  const session = actor.session;
 
   const target = state.roles.find((r) => r.id === id);
 
@@ -110,5 +118,9 @@ export async function DELETE(
   state.notifAllRead = false;
   const nextState = await saveStoreState(state);
 
-  return NextResponse.json({ success: true, deletedName: target.name, state: nextState });
+  return NextResponse.json({
+    success: true,
+    deletedName: target.name,
+    state: scopeStateForActor(nextState, actor),
+  });
 }

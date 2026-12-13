@@ -44,7 +44,12 @@ declare global {
   var __pulseadminState: PulseAdminStoreState | undefined;
   // eslint-disable-next-line no-var
   var __pulseadminCredentials: Record<string, UserCredentialRecord> | undefined;
+  // eslint-disable-next-line no-var
+  var __pulseadminUsedTokens: Map<string, number> | undefined;
 }
+
+const MAX_LOGS = 500;
+const MAX_USER_EVENTS = 30;
 
 export function createSeedState(): PulseAdminStoreState {
   return {
@@ -98,10 +103,20 @@ export function getStorageBackendLabel(): 'supabase' | 'file' | 'memory' {
 function normalizeState(raw: Partial<PulseAdminStoreState> | null | undefined): PulseAdminStoreState {
   const seed = createSeedState();
   if (!raw || typeof raw !== 'object') return seed;
+  const users = (Array.isArray(raw.users) && raw.users.length > 0 ? raw.users : seed.users).map(
+    (u) => ({
+      ...u,
+      recentEvents: Array.isArray(u.recentEvents) ? u.recentEvents.slice(0, MAX_USER_EVENTS) : [],
+    })
+  );
+  const logs = (Array.isArray(raw.logs) && raw.logs.length > 0 ? raw.logs : seed.logs).slice(
+    0,
+    MAX_LOGS
+  );
   return {
-    users: Array.isArray(raw.users) && raw.users.length > 0 ? raw.users : seed.users,
+    users,
     roles: Array.isArray(raw.roles) && raw.roles.length > 0 ? raw.roles : seed.roles,
-    logs: Array.isArray(raw.logs) && raw.logs.length > 0 ? raw.logs : seed.logs,
+    logs,
     alerts: Array.isArray(raw.alerts) ? raw.alerts : seed.alerts,
     settings: {
       ...seed.settings,
@@ -222,10 +237,16 @@ function writeToFile(state: PulseAdminStoreState): void {
 }
 
 export async function getStoreState(): Promise<PulseAdminStoreState> {
+  const hasSupabase = Boolean(getSupabaseServerConfig());
   const fromSupabase = await readFromSupabase();
   if (fromSupabase) {
     globalThis.__pulseadminState = fromSupabase;
     return fromSupabase;
+  }
+
+  // Fail closed when Supabase is configured in production so outages never silently revert bans/roles to seed state
+  if (hasSupabase && process.env.NODE_ENV === 'production') {
+    throw new Error('Database temporarily unavailable.');
   }
 
   if (globalThis.__pulseadminState) {
@@ -391,6 +412,10 @@ export async function saveUserCredential(input: {
     }
   }
 
+  if (cfg) {
+    return savedRemote;
+  }
+
   const localMap = readLocalCredentials();
   const prev = localMap[normalized];
   const mergedPassword = passwordHash ?? prev?.passwordHash ?? null;
@@ -406,7 +431,57 @@ export async function saveUserCredential(input: {
   };
   writeLocalCredentials(localMap);
 
-  return savedRemote || true;
+  return true;
+}
+
+/**
+ * Atomically marks a one-time token (jti) as consumed.
+ * Returns true ONLY on first consumption; returns false on replay.
+ */
+export async function consumeOneTimeToken(jti: string, expUnixSec: number): Promise<boolean> {
+  if (!jti || typeof jti !== 'string' || jti.length > 128) return false;
+  const expiresAtIso = new Date(expUnixSec * 1000).toISOString();
+
+  const cfg = getSupabaseServerConfig();
+  if (cfg) {
+    try {
+      if (cfg.mode === 'rpc' && cfg.dbSecret) {
+        const { data, error } = await cfg.client.rpc('pulse_consume_token', {
+          p_secret: cfg.dbSecret,
+          p_jti: jti,
+          p_expires_at: expiresAtIso,
+        });
+        if (error) {
+          console.error('[pulseadmin:db] Supabase token consume failed:', error.message);
+          return false;
+        }
+        return data === true;
+      }
+      if (cfg.mode === 'service_role') {
+        const { error } = await cfg.client
+          .schema('pulse_private')
+          .from('used_tokens')
+          .insert({ jti, expires_at: expiresAtIso });
+        return !error;
+      }
+    } catch (err) {
+      console.error('[pulseadmin:db] Supabase token consume exception:', err);
+      return false;
+    }
+  }
+
+  if (!globalThis.__pulseadminUsedTokens) {
+    globalThis.__pulseadminUsedTokens = new Map<string, number>();
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const [k, exp] of globalThis.__pulseadminUsedTokens.entries()) {
+    if (exp < nowSec) globalThis.__pulseadminUsedTokens.delete(k);
+  }
+  if (globalThis.__pulseadminUsedTokens.has(jti)) {
+    return false;
+  }
+  globalThis.__pulseadminUsedTokens.set(jti, expUnixSec);
+  return true;
 }
 
 export function makeInitials(name: string): string {

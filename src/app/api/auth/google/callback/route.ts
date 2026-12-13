@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import {
-  DEFAULT_DEMO_SESSION,
   getOriginFromRequest,
   isGoogleOAuthConfigured,
   isOwnerAdminEmail,
@@ -12,6 +11,7 @@ import {
 import {
   createActivityLog,
   getStoreState,
+  getUserCredential,
   makeInitials,
   nowTimeString,
   saveStoreState,
@@ -19,13 +19,14 @@ import {
   todayFrDate,
 } from '@/lib/db';
 import { hasAnyBackofficePermission, resolvePermissionsForRole } from '@/lib/rbac';
+import { isEmailAllowedForDomains } from '@/lib/security';
 import type { PlatformUser } from '@/types/pulseadmin';
 
 export const dynamic = 'force-dynamic';
 
 interface GoogleUserInfo {
-  sub: string;
-  email: string;
+  sub?: string;
+  email?: string;
   email_verified?: boolean;
   name?: string;
 }
@@ -43,7 +44,9 @@ function clearStateCookie(res: NextResponse): void {
 export async function GET(request: NextRequest) {
   const origin = getOriginFromRequest(request);
   const fail = (code: string) => {
-    const res = NextResponse.redirect(new URL(`/connexion?error=${encodeURIComponent(code)}`, origin));
+    const res = NextResponse.redirect(
+      new URL(`/connexion?error=${encodeURIComponent(code)}`, origin)
+    );
     clearStateCookie(res);
     return res;
   };
@@ -103,7 +106,10 @@ export async function GET(request: NextRequest) {
 
     const profile = (await profileRes.json()) as GoogleUserInfo;
     const rawEmail = typeof profile.email === 'string' ? profile.email.trim().toLowerCase() : '';
-    if (!rawEmail || profile.email_verified === false) {
+    const googleSub = typeof profile.sub === 'string' ? profile.sub.trim() : '';
+
+    // Strict email_verified === true and non-empty Google subject ID check
+    if (!rawEmail || !googleSub || profile.email_verified !== true) {
       return fail('google_email_unverified');
     }
 
@@ -112,8 +118,14 @@ export async function GET(request: NextRequest) {
       return fail('google_disabled');
     }
 
+    // Verify Google subject continuity if a Google identity was previously linked
+    const existingCredential = await getUserCredential(rawEmail);
+    if (existingCredential?.googleSub && existingCredential.googleSub !== googleSub) {
+      return fail('google_identity_mismatch');
+    }
+
     const t = nowTimeString();
-    const displayName = (profile.name || rawEmail.split('@')[0]).trim();
+    const displayName = (profile.name || rawEmail.split('@')[0]).trim().slice(0, 80);
     const ownerAdmin = isOwnerAdminEmail(rawEmail);
     const matchedUser = state.users.find((u) => u.email.toLowerCase() === rawEmail);
 
@@ -126,9 +138,20 @@ export async function GET(request: NextRequest) {
       }
 
       const resolvedRoleId = ownerAdmin ? 'super_admin' : matchedUser.roleId;
-      const resolvedRoleLabel = ownerAdmin ? 'Super admin' : matchedUser.roleLabel;
+      const resolvedRoleObj = state.roles.find((r) => r.id === resolvedRoleId);
+      const resolvedRoleLabel = ownerAdmin
+        ? 'Super admin'
+        : resolvedRoleObj?.name || matchedUser.roleLabel;
 
-      // Auto-activate invited user once verified via Google (and ensure owner stays Super admin)
+      const savedCred = await saveUserCredential({
+        email: rawEmail,
+        provider: 'google',
+        googleSub,
+      });
+      if (!savedCred) {
+        return fail('google_failed');
+      }
+
       state.users = state.users.map((u) =>
         u.id === matchedUser.id
           ? {
@@ -151,17 +174,12 @@ export async function GET(request: NextRequest) {
           : u
       );
 
-      await saveUserCredential({
-        email: rawEmail,
-        provider: 'google',
-        googleSub: profile.sub,
-      });
-
       const sessionData = {
         email: matchedUser.email,
         name: matchedUser.name,
         initials: matchedUser.initials || makeInitials(matchedUser.name),
         role: resolvedRoleLabel,
+        sv: matchedUser.sessionVersion ?? 0,
       };
 
       const log = createActivityLog(sessionData, {
@@ -187,33 +205,12 @@ export async function GET(request: NextRequest) {
         new URL(canEnterBackoffice ? '/' : '/espace-membre', origin)
       );
       clearStateCookie(res);
-      setSessionCookie(res, sessionData, parsedState.remember);
-      return res;
-    }
-
-    // Seeded Super Admin matching email
-    if (rawEmail === DEFAULT_DEMO_SESSION.email.toLowerCase()) {
-      await saveUserCredential({
-        email: rawEmail,
-        provider: 'google',
-        googleSub: profile.sub,
-      });
-      const log = createActivityLog(DEFAULT_DEMO_SESSION, {
-        verb: "s'est connecté via",
-        targetName: 'Google OAuth',
-        subtitle: `${rawEmail} · Identité Google vérifiée`,
-        category: 'Connexions',
-        changeFrom: 'Hors ligne',
-        changeTo: 'Connecté',
-        reason: 'Authentification OAuth 2.0 Google',
-      });
-      state.logs = [log, ...state.logs];
-      state.notifAllRead = false;
-      await saveStoreState(state);
-
-      const res = NextResponse.redirect(new URL('/', origin));
-      clearStateCookie(res);
-      setSessionCookie(res, DEFAULT_DEMO_SESSION, parsedState.remember);
+      setSessionCookie(
+        res,
+        sessionData,
+        parsedState.remember,
+        state.settings.security.sessionTimeoutHours
+      );
       return res;
     }
 
@@ -222,16 +219,13 @@ export async function GET(request: NextRequest) {
       return fail('invite_only');
     }
 
-    if (!ownerAdmin && state.settings.restrictDomains && state.settings.allowedDomains.length > 0) {
-      const allowed = state.settings.allowedDomains.some((dom) => {
-        const cleanDom = dom.trim().toLowerCase();
-        if (!cleanDom) return false;
-        const suffix = cleanDom.startsWith('@') ? cleanDom : `@${cleanDom}`;
-        return rawEmail.endsWith(suffix);
-      });
-      if (!allowed) {
-        return fail('domain_restricted');
-      }
+    if (
+      !ownerAdmin &&
+      state.settings.restrictDomains &&
+      state.settings.allowedDomains.length > 0 &&
+      !isEmailAllowedForDomains(rawEmail, state.settings.allowedDomains)
+    ) {
+      return fail('domain_restricted');
     }
 
     const defaultRole = ownerAdmin
@@ -252,7 +246,7 @@ export async function GET(request: NextRequest) {
       status: isPending ? 'En attente' : 'Actif',
       roleId: defaultRole.id,
       roleLabel: defaultRole.name,
-      plan: 'Free',
+      plan: ownerAdmin ? 'Team' : 'Free',
       registeredAt: todayFrDate(),
       registeredIso: new Date().toISOString().slice(0, 10),
       lastActive: isPending ? 'En attente de validation' : "à l'instant",
@@ -262,6 +256,7 @@ export async function GET(request: NextRequest) {
       sessionsMonth: isPending ? 0 : 1,
       completedCourses: 0,
       supportTickets: 0,
+      sessionVersion: 0,
       recentEvents: [
         {
           title: isPending
@@ -273,11 +268,14 @@ export async function GET(request: NextRequest) {
       ],
     };
 
-    await saveUserCredential({
+    const savedCred = await saveUserCredential({
       email: rawEmail,
       provider: 'google',
-      googleSub: profile.sub,
+      googleSub,
     });
+    if (!savedCred) {
+      return fail('google_failed');
+    }
 
     const log = createActivityLog(
       { name: displayName, initials, role: defaultRole.name },
@@ -316,12 +314,18 @@ export async function GET(request: NextRequest) {
       name: newUser.name,
       initials: newUser.initials,
       role: newUser.roleLabel,
+      sv: 0,
     };
     const res = NextResponse.redirect(
       new URL(canEnterBackoffice ? '/' : '/espace-membre', origin)
     );
     clearStateCookie(res);
-    setSessionCookie(res, sessionData, parsedState.remember);
+    setSessionCookie(
+      res,
+      sessionData,
+      parsedState.remember,
+      state.settings.security.sessionTimeoutHours
+    );
     return res;
   } catch {
     return fail('google_failed');

@@ -54,17 +54,17 @@ export default function RolesPage() {
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const selectedRole = useMemo(
-    () => roles.find((r) => r.id === selectedRoleId) ?? roles[0],
+    () => roles.find((r) => r.id === selectedRoleId) ?? roles[0] ?? null,
     [roles, selectedRoleId]
   );
 
   const membersForSelected = useMemo(
-    () => users.filter((u) => u.roleId === selectedRole.id),
-    [users, selectedRole.id]
+    () => (selectedRole ? users.filter((u) => u.roleId === selectedRole.id) : []),
+    [users, selectedRole]
   );
 
   const enabledPermissionsCount = useMemo(
-    () => Object.values(selectedRole.permissions).filter(Boolean).length,
+    () => (selectedRole ? Object.values(selectedRole.permissions).filter(Boolean).length : 0),
     [selectedRole]
   );
 
@@ -86,11 +86,21 @@ export default function RolesPage() {
 
   const handleRenameSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (renameValue.trim()) {
+    if (selectedRole && renameValue.trim()) {
       renameRole(selectedRole.id, renameValue);
     }
     setEditingName(false);
   };
+
+  if (!selectedRole) {
+    return (
+      <AppShell breadcrumbs={['Rôles & permissions']}>
+        <div className="py-12 text-center text-[13px] text-ink-secondary">
+          Chargement des rôles…
+        </div>
+      </AppShell>
+    );
+  }
 
   const SelectedIcon = renderRoleIcon(selectedRole.icon);
   const displayMemberCount = Math.max(selectedRole.baseMemberCount, membersForSelected.length);

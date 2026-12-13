@@ -2,21 +2,24 @@ import crypto from 'crypto';
 import type { NextRequest, NextResponse } from 'next/server';
 
 export const SESSION_COOKIE_NAME = 'pulseadmin_session';
-export const LOGGED_OUT_COOKIE_NAME = 'pulseadmin_logged_out';
 export const OAUTH_STATE_COOKIE_NAME = 'pulseadmin_oauth_state';
-export const DEFAULT_DEMO_ADMIN_PASSWORD =
-  process.env.DEMO_ADMIN_PASSWORD?.trim() || 'PulseAdmin2026!';
+const MAX_PASSWORD_LEN = 128;
+const DEV_FALLBACK_SECRET = 'pulseadmin-local-dev-secret-change-in-production';
+const DUMMY_SCRYPT_HASH =
+  'scrypt$00112233445566778899aabbccddeeff$' + '0'.repeat(128);
 
 export interface SessionPayload {
   email: string;
   name: string;
   initials: string;
   role: string;
+  sv?: number;
   exp: number;
 }
 
 export interface InviteTokenPayload {
   kind: 'invite';
+  jti: string;
   userId: string;
   email: string;
   name: string;
@@ -27,6 +30,7 @@ export interface InviteTokenPayload {
 
 export interface ResetTokenPayload {
   kind: 'reset';
+  jti: string;
   email: string;
   userId?: string;
   exp: number;
@@ -34,6 +38,7 @@ export interface ResetTokenPayload {
 
 export interface MagicLinkTokenPayload {
   kind: 'magic';
+  jti: string;
   email: string;
   exp: number;
 }
@@ -45,13 +50,23 @@ export interface OAuthStateTokenPayload {
   exp: number;
 }
 
+export function generateJti(): string {
+  return crypto.randomBytes(16).toString('hex');
+}
+
 export function hashPassword(password: string): string {
+  if (typeof password !== 'string' || password.length === 0 || password.length > MAX_PASSWORD_LEN) {
+    throw new Error('Invalid password length');
+  }
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
   return `scrypt$${salt}$${derived}`;
 }
 
 export function verifyPassword(password: string, storedHash: string | null | undefined): boolean {
+  if (typeof password !== 'string' || password.length === 0 || password.length > MAX_PASSWORD_LEN) {
+    return false;
+  }
   if (!storedHash || typeof storedHash !== 'string') return false;
   const parts = storedHash.split('$');
   if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
@@ -67,6 +82,15 @@ export function verifyPassword(password: string, storedHash: string | null | und
   }
 }
 
+/** Runs an equivalent scrypt derivation to equalize response time on unknown users. */
+export function runDummyPasswordCheck(password: string): void {
+  const safeInput =
+    typeof password === 'string' && password.length > 0
+      ? password.slice(0, MAX_PASSWORD_LEN)
+      : 'dummy-password-check';
+  verifyPassword(safeInput, DUMMY_SCRYPT_HASH);
+}
+
 export function isGoogleOAuthConfigured(): boolean {
   return Boolean(
     process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim()
@@ -74,11 +98,19 @@ export function isGoogleOAuthConfigured(): boolean {
 }
 
 function getSecret(): string {
-  return (
-    process.env.AUTH_SECRET ||
-    process.env.NEXTAUTH_SECRET ||
-    'pulseadmin-local-dev-secret-change-in-production'
-  );
+  const configured = (process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || '').trim();
+  if (process.env.NODE_ENV === 'production') {
+    if (
+      !configured ||
+      configured.length < 32 ||
+      configured === DEV_FALLBACK_SECRET ||
+      configured.startsWith('change-this')
+    ) {
+      throw new Error('AUTH_SECRET must be configured (>= 32 chars) in production.');
+    }
+    return configured;
+  }
+  return configured || DEV_FALLBACK_SECRET;
 }
 
 function base64UrlEncode(input: Buffer | string): string {
@@ -107,7 +139,7 @@ export function signToken<T extends Record<string, unknown>>(
 }
 
 export function verifyToken<T extends { exp: number }>(token: string | undefined | null): T | null {
-  if (!token || typeof token !== 'string') return null;
+  if (!token || typeof token !== 'string' || token.length > 4096) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
@@ -129,31 +161,10 @@ export function verifyToken<T extends { exp: number }>(token: string | undefined
 
 export const OWNER_ADMIN_EMAILS = new Set(['mdgkonrad@gmail.com']);
 
-export const SHAREABLE_DEMO_ADMIN = {
-  email: 'demo.admin@novalearn.fr',
-  name: 'Alex Mercier',
-  initials: 'AM',
-  roleId: 'admin',
-  role: 'Admin',
-  defaultPassword: process.env.DEMO_ADMIN_PASSWORD?.trim() || 'DemoAdmin2026!',
-} as const;
-
 export function isOwnerAdminEmail(email: string | undefined | null): boolean {
   if (!email) return false;
   return OWNER_ADMIN_EMAILS.has(email.trim().toLowerCase());
 }
-
-export function isShareableDemoAdminEmail(email: string | undefined | null): boolean {
-  if (!email) return false;
-  return email.trim().toLowerCase() === SHAREABLE_DEMO_ADMIN.email;
-}
-
-export const DEFAULT_DEMO_SESSION: Omit<SessionPayload, 'exp'> = {
-  email: 'mdgkonrad@gmail.com',
-  name: 'Konrad Mdg',
-  initials: 'KM',
-  role: 'Super admin',
-};
 
 export function getSessionFromRequest(request: NextRequest): SessionPayload | null {
   const raw = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -164,9 +175,16 @@ export function getSessionFromRequest(request: NextRequest): SessionPayload | nu
 export function setSessionCookie(
   response: NextResponse,
   session: Omit<SessionPayload, 'exp'>,
-  remember = true
+  remember = true,
+  sessionTimeoutHours?: number
 ): void {
-  const ttl = remember ? 60 * 60 * 24 * 7 : 60 * 60 * 12;
+  const hours =
+    typeof sessionTimeoutHours === 'number' && Number.isFinite(sessionTimeoutHours)
+      ? Math.max(1, Math.min(720, Math.round(sessionTimeoutHours)))
+      : remember
+        ? 24 * 7
+        : 12;
+  const ttl = remember ? hours * 3600 : Math.min(hours, 12) * 3600;
   const token = signToken(session, ttl);
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -176,13 +194,6 @@ export function setSessionCookie(
     secure: isProd,
     path: '/',
     ...(remember ? { maxAge: ttl } : {}),
-  });
-  response.cookies.set(LOGGED_OUT_COOKIE_NAME, '', {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isProd,
-    path: '/',
-    maxAge: 0,
   });
 }
 
@@ -195,23 +206,37 @@ export function clearSessionCookie(response: NextResponse): void {
     path: '/',
     maxAge: 0,
   });
-  response.cookies.set(LOGGED_OUT_COOKIE_NAME, '1', {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: isProd,
-    path: '/',
-    maxAge: 60 * 60 * 24 * 30,
-  });
 }
 
 export function getOriginFromRequest(request: NextRequest): string {
+  const isProd = process.env.NODE_ENV === 'production';
   const envUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (envUrl) return envUrl.replace(/\/+$/, '');
-  const host = request.headers.get('x-forwarded-host') || request.headers.get('host') || 'localhost:3005';
-  const proto =
-    request.headers.get('x-forwarded-proto') ||
-    (host.startsWith('localhost') || host.startsWith('127.') || host.startsWith('192.168.')
-      ? 'http'
-      : 'https');
-  return `${proto}://${host}`;
+  if (envUrl) {
+    try {
+      const parsed = new URL(envUrl);
+      if (parsed.protocol === 'https:' || (!isProd && parsed.protocol === 'http:')) {
+        return parsed.origin;
+      }
+    } catch {
+      // Fall through to strict validation below
+    }
+  }
+
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    const cleanHost = vercelUrl.replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    if (/^[a-z0-9.-]+$/i.test(cleanHost)) {
+      return `https://${cleanHost}`;
+    }
+  }
+
+  if (!isProd) {
+    const host = (request.headers.get('host') || 'localhost:3005').trim();
+    if (/^(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(host)) {
+      return `http://${host}`;
+    }
+    return 'http://localhost:3005';
+  }
+
+  throw new Error('NEXT_PUBLIC_SITE_URL must be configured as an HTTPS origin in production.');
 }
