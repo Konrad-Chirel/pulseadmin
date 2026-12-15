@@ -16,6 +16,7 @@ import {
   User,
 } from 'lucide-react';
 import { usePulseAdmin } from '@/context/PulseAdminContext';
+import { openCookieSettings } from '@/components/layout/CookieConsent';
 
 export default function EspaceMembrePage() {
   const router = useRouter();
@@ -291,6 +292,27 @@ export default function EspaceMembrePage() {
             </ul>
           )}
         </section>
+        {/* Legal & Cookie Footer */}
+        <footer className="pt-2 flex flex-wrap items-center justify-between gap-3 text-[12px] text-ink-secondary">
+          <span>© 2026 PulseAdmin</span>
+          <div className="flex items-center gap-3">
+            <Link href="/confidentialite" className="hover:text-ink hover:underline">
+              Confidentialité
+            </Link>
+            <span>·</span>
+            <Link href="/cgu" className="hover:text-ink hover:underline">
+              CGU
+            </Link>
+            <span>·</span>
+            <button
+              type="button"
+              onClick={openCookieSettings}
+              className="hover:text-ink hover:underline"
+            >
+              Cookies
+            </button>
+          </div>
+        </footer>
       </main>
     </div>
   );

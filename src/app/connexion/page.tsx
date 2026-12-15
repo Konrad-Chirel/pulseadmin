@@ -1,9 +1,11 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Wand2 } from 'lucide-react';
 import { usePulseAdmin } from '@/context/PulseAdminContext';
+import { openCookieSettings } from '@/components/layout/CookieConsent';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   google_disabled: 'La connexion Google OAuth est désactivée dans les paramètres de la plateforme.',
@@ -43,6 +45,7 @@ function ConnexionContent() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [remember, setRemember] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -74,6 +77,12 @@ function ConnexionContent() {
     setInfoMsg('');
     setDirectActionUrl(null);
     setError('');
+
+    // Silent anti-spam honeypot trap for automated bots
+    if (honeypot.trim().length > 0) {
+      setError('Requête bloquée par la protection anti-spam.');
+      return;
+    }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError('Adresse e-mail invalide.');
@@ -392,6 +401,19 @@ function ConnexionContent() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-3.5" noValidate>
+              {/* Invisible anti-spam honeypot field */}
+              <div className="sr-only" aria-hidden="true">
+                <label htmlFor="company-website">Site web</label>
+                <input
+                  id="company-website"
+                  name="website"
+                  type="text"
+                  tabIndex={-1}
+                  autoComplete="off"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                />
+              </div>
               {mode === 'register' && (
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="register-name" className="text-[12px] font-semibold text-ink">
@@ -572,7 +594,25 @@ function ConnexionContent() {
           )}
         </div>
 
-        <p className="text-[13px] text-ink-secondary">Accès protégé · PulseAdmin v2.4</p>
+        <footer className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[12px] text-ink-secondary">
+          <span>Accès protégé · PulseAdmin v2.4</span>
+          <span aria-hidden="true">·</span>
+          <Link href="/confidentialite" className="hover:text-ink hover:underline">
+            Confidentialité
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link href="/cgu" className="hover:text-ink hover:underline">
+            CGU
+          </Link>
+          <span aria-hidden="true">·</span>
+          <button
+            type="button"
+            onClick={openCookieSettings}
+            className="hover:text-ink hover:underline"
+          >
+            Cookies
+          </button>
+        </footer>
       </main>
     </div>
   );

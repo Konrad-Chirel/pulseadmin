@@ -4,11 +4,11 @@ const isProd = process.env.NODE_ENV === 'production';
 
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self'",
+  "connect-src 'self' https://va.vercel-scripts.com https://vitals.vercel-insights.com",
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -18,6 +18,17 @@ const cspDirectives = [
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  async redirects() {
+    return [
+      { source: '/login', destination: '/connexion', permanent: false },
+      { source: '/register', destination: '/connexion', permanent: false },
+      { source: '/signup', destination: '/connexion', permanent: false },
+      { source: '/users', destination: '/utilisateurs', permanent: false },
+      { source: '/settings', destination: '/parametres/general', permanent: false },
+      { source: '/privacy', destination: '/confidentialite', permanent: false },
+      { source: '/terms', destination: '/cgu', permanent: false },
+    ];
+  },
   async headers() {
     const baseHeaders = [
       { key: 'Content-Security-Policy', value: cspDirectives },

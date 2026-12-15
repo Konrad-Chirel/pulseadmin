@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Plus_Jakarta_Sans, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
 import { PulseAdminProvider } from '@/context/PulseAdminContext';
+import { CookieConsent } from '@/components/layout/CookieConsent';
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -17,14 +18,50 @@ const ibmPlexMono = IBM_Plex_Mono({
   display: 'swap',
 });
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://pulseadmin-iota.vercel.app';
+
 export const metadata: Metadata = {
-  title: 'PulseAdmin — Back-office administrateur SaaS',
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: 'PulseAdmin — Back-office administrateur SaaS',
+    template: '%s · PulseAdmin',
+  },
   description:
-    'Tableau de bord administrateur pour piloter votre produit digital : gestion des utilisateurs, rôles et permissions, journal d’activité et paramètres plateforme.',
+    'Back-office SaaS moderne pour piloter votre produit digital : gestion des utilisateurs, contrôle d’accès RBAC, journal d’activité en temps réel, Google OAuth et persistance PostgreSQL.',
+  keywords: [
+    'PulseAdmin',
+    'back-office SaaS',
+    'dashboard administrateur',
+    'RBAC',
+    'Next.js 15',
+    'Supabase',
+    'gestion utilisateurs',
+  ],
+  authors: [{ name: 'Konrad Chirel' }],
+  creator: 'Konrad Chirel',
+  openGraph: {
+    type: 'website',
+    locale: 'fr_FR',
+    url: SITE_URL,
+    siteName: 'PulseAdmin',
+    title: 'PulseAdmin — Back-office administrateur SaaS',
+    description:
+      'Pilotez vos utilisateurs, rôles et permissions RBAC, journaux d’activité et sécurité en toute clarté.',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'PulseAdmin — Back-office administrateur SaaS',
+    description:
+      'Back-office SaaS complet : RBAC, Google OAuth 2.0, journal d’activité, Supabase PostgreSQL et Resend.',
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#FFFFFF',
+  themeColor: '#2547D0',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
@@ -39,7 +76,10 @@ export default function RootLayout({
   return (
     <html lang="fr" className={`${plusJakarta.variable} ${ibmPlexMono.variable}`}>
       <body className="bg-background text-ink font-sans antialiased selection:bg-primary-wash selection:text-on-primary-wash">
-        <PulseAdminProvider>{children}</PulseAdminProvider>
+        <PulseAdminProvider>
+          {children}
+          <CookieConsent />
+        </PulseAdminProvider>
       </body>
     </html>
   );

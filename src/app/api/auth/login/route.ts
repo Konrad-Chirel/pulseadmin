@@ -56,6 +56,10 @@ export async function POST(request: NextRequest) {
   if (parsed.error) return parsed.error;
   const body = parsed.data;
 
+  if (typeof body.website === 'string' && body.website.trim().length > 0) {
+    return NextResponse.json({ error: 'Requête bloquée.' }, { status: 400 });
+  }
+
   const rawEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
   const password = typeof body.password === 'string' ? body.password : '';
   const remember = body.remember !== false;
