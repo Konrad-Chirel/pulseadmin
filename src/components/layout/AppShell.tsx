@@ -29,6 +29,7 @@ import { usePulseAdmin } from '@/context/PulseAdminContext';
 import { formatFrNumber } from '@/components/ui/Badges';
 import { InviteUserModal } from '@/components/modals/InviteUserModal';
 import { CommandPalette } from '@/components/modals/CommandPalette';
+import { DashboardShellSkeleton } from '@/components/ui/PageSkeletons';
 
 interface AppShellProps {
   breadcrumbs: string[];
@@ -123,11 +124,7 @@ export function AppShell({
     (pathname === '/roles' && !isSuperAdmin);
 
   if (!hydrated || !isAuthenticated || !hasBackofficeAccess) {
-    return (
-      <div className="min-h-dvh bg-background flex items-center justify-center text-[13px] text-ink-secondary">
-        Chargement de PulseAdmin…
-      </div>
-    );
+    return <DashboardShellSkeleton pathname={pathname} />;
   }
 
   return (

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AppShell } from '@/components/layout/AppShell';
 import { StatusBadge, ToggleSwitch, formatFrNumber } from '@/components/ui/Badges';
+import { RolesContentSkeleton } from '@/components/ui/PageSkeletons';
 import { usePulseAdmin } from '@/context/PulseAdminContext';
 import { PERMISSIONS_META } from '@/data/seedData';
 import type { RoleItem } from '@/types/pulseadmin';
@@ -95,9 +96,7 @@ export default function RolesPage() {
   if (!selectedRole) {
     return (
       <AppShell breadcrumbs={['Rôles & permissions']}>
-        <div className="py-12 text-center text-[13px] text-ink-secondary">
-          Chargement des rôles…
-        </div>
+        <RolesContentSkeleton />
       </AppShell>
     );
   }

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { usePulseAdmin } from '@/context/PulseAdminContext';
 import { openCookieSettings } from '@/components/layout/CookieConsent';
+import { MemberSpaceSkeleton } from '@/components/ui/PageSkeletons';
 
 export default function EspaceMembrePage() {
   const router = useRouter();
@@ -43,11 +44,7 @@ export default function EspaceMembrePage() {
   }, [hydrated, isAuthenticated, router]);
 
   if (!hydrated || !isAuthenticated) {
-    return (
-      <div className="min-h-dvh bg-background flex items-center justify-center text-[13px] text-ink-secondary">
-        Chargement de votre espace…
-      </div>
-    );
+    return <MemberSpaceSkeleton />;
   }
 
   const handleLogout = async () => {

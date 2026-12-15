@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Wand2 } from 'lucide-react';
 import { usePulseAdmin } from '@/context/PulseAdminContext';
 import { openCookieSettings } from '@/components/layout/CookieConsent';
+import { AuthCardSkeleton } from '@/components/ui/PageSkeletons';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   google_disabled: 'La connexion Google OAuth est désactivée dans les paramètres de la plateforme.',
@@ -620,13 +621,7 @@ function ConnexionContent() {
 
 export default function ConnexionPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-dvh bg-background flex items-center justify-center text-[13px] text-ink-secondary">
-          Chargement…
-        </div>
-      }
-    >
+    <Suspense fallback={<AuthCardSkeleton />}>
       <ConnexionContent />
     </Suspense>
   );

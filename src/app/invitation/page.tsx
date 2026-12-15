@@ -93,9 +93,15 @@ function InvitationContent() {
         </div>
 
         {loading ? (
-          <p className="text-[14px] text-ink-secondary py-6 text-center">
-            Vérification de votre invitation…
-          </p>
+          <div className="flex flex-col gap-4 py-2" aria-busy="true" aria-label="Vérification de votre invitation">
+            <div className="flex flex-col gap-2">
+              <div className="h-6 w-48 animate-pulse rounded-control bg-[#E9E6DE]" />
+              <div className="h-4 w-full animate-pulse rounded-control bg-[#E9E6DE]" />
+            </div>
+            <div className="h-20 w-full animate-pulse rounded-control bg-[#E9E6DE]" />
+            <div className="h-10 w-full animate-pulse rounded-control bg-[#E9E6DE]" />
+            <div className="h-10 w-full animate-pulse rounded-control bg-[#E9E6DE]" />
+          </div>
         ) : done || alreadyActive ? (
           <div className="flex flex-col items-center text-center gap-3 py-2">
             <span className="w-12 h-12 rounded-full bg-success-container text-on-success-container flex items-center justify-center">
