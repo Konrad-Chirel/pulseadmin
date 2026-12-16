@@ -3,16 +3,23 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import {
+  Activity,
   ArrowRight,
   Calendar,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
   Database,
   ExternalLink,
   KeyRound,
+  LayoutGrid,
   Lock,
   Mail,
   Shield,
+  ShieldAlert,
   ShieldCheck,
+  User,
   UserCheck,
   Users,
   X,
@@ -21,6 +28,7 @@ import { usePulseAdmin } from '@/context/PulseAdminContext';
 import { openCookieSettings } from '@/components/layout/CookieConsent';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { ProductDemoPlayer } from '@/components/landing/ProductDemoPlayer';
+import { ScrollReveal } from '@/components/landing/ScrollReveal';
 
 type RolePreviewKey = 'super_admin' | 'admin' | 'support' | 'user';
 
@@ -91,29 +99,124 @@ const RBAC_PREVIEW: Record<
   },
 };
 
-const CALENDAR_DAYS = [
-  { d: 1, active: false },
-  { d: 2, active: true },
-  { d: 3, active: false },
-  { d: 4, active: true },
-  { d: 5, active: false },
-  { d: 6, active: false },
-  { d: 7, active: true },
-  { d: 8, active: false },
-  { d: 9, active: true },
-  { d: 10, selected: true, active: true },
-  { d: 11, active: true },
-  { d: 12, active: false },
-  { d: 13, active: false },
-  { d: 14, active: true },
+const WEEKDAYS = ['Lu', 'Ma', 'Me', 'Je', 'Ve', 'Sa', 'Di'];
+
+// December 2026 starts on Tuesday (1 leading day from Nov 30)
+const DEC_2026_CELLS: Array<{
+  day: number;
+  inMonth: boolean;
+  events?: { count: number; tone: 'primary' | 'danger' | 'success'; label: string };
+}> = [
+  { day: 30, inMonth: false },
+  { day: 1, inMonth: true },
+  {
+    day: 2,
+    inMonth: true,
+    events: { count: 2, tone: 'success', label: '2 invitations activées via Resend' },
+  },
+  { day: 3, inMonth: true },
+  {
+    day: 4,
+    inMonth: true,
+    events: { count: 3, tone: 'primary', label: 'Matrice Support ajustée (2/6)' },
+  },
+  { day: 5, inMonth: true },
+  { day: 6, inMonth: true },
+  {
+    day: 7,
+    inMonth: true,
+    events: { count: 1, tone: 'success', label: 'Compte Awa Diallo approuvé' },
+  },
+  { day: 8, inMonth: true },
+  { day: 9, inMonth: true },
+  {
+    day: 10,
+    inMonth: true,
+    events: { count: 4, tone: 'danger', label: 'Marc Dupont suspendu · session révoquée' },
+  },
+  { day: 11, inMonth: true },
+  { day: 12, inMonth: true },
+  { day: 13, inMonth: true },
+  {
+    day: 14,
+    inMonth: true,
+    events: { count: 2, tone: 'primary', label: 'Export CSV des 28 derniers jours' },
+  },
+  { day: 15, inMonth: true },
+  {
+    day: 16,
+    inMonth: true,
+    events: { count: 3, tone: 'success', label: 'Clé API régénérée · backup JSON' },
+  },
+  { day: 17, inMonth: true },
+  { day: 18, inMonth: true },
+  { day: 19, inMonth: true },
+  { day: 20, inMonth: true },
+];
+
+const SECURITY_SPECS = [
+  {
+    index: '01',
+    icon: KeyRound,
+    title: 'Sessions signées & révocation instantanée',
+    content: (
+      <>
+        Mots de passe hachés en <code className="font-mono text-[12px]">scrypt</code> avec sel
+        unique, cookies <code className="font-mono text-[12px]">HttpOnly</code> signés
+        HMAC-SHA256, Google OAuth 2.0 vérifié et invalidation immédiate via{' '}
+        <code className="font-mono text-[12px]">sessionVersion</code>.
+      </>
+    ),
+  },
+  {
+    index: '02',
+    icon: ShieldCheck,
+    title: 'Jetons à usage unique strict',
+    content: (
+      <>
+        Chaque invitation, lien magique ou réinitialisation embarque un identifiant{' '}
+        <code className="font-mono text-[12px]">jti</code> consommé atomiquement en base : aucun
+        lien intercepté ne peut être rejoué.
+      </>
+    ),
+  },
+  {
+    index: '03',
+    icon: Database,
+    title: 'PostgreSQL isolé & fail-closed',
+    content: (
+      <>
+        Persistance Supabase (<code className="font-mono text-[12px]">eu-west-1</code>) avec Row
+        Level Security activé, schéma privé{' '}
+        <code className="font-mono text-[12px]">pulse_private</code> inaccessible au navigateur et
+        mode fail-closed en production.
+      </>
+    ),
+  },
+  {
+    index: '04',
+    icon: Shield,
+    title: 'Défense HTTP, CSRF & anti brute-force',
+    content: (
+      <>
+        En-têtes <code className="font-mono text-[12px]">CSP</code> et{' '}
+        <code className="font-mono text-[12px]">HSTS</code>, vérification{' '}
+        <code className="font-mono text-[12px]">Origin</code> sur toutes les mutations,
+        verrouillage anti brute-force et honeypot anti-spam.
+      </>
+    ),
+  },
 ];
 
 export default function LandingPage() {
   const { hydrated, isAuthenticated, hasBackofficeAccess } = usePulseAdmin();
   const [activeRole, setActiveRole] = useState<RolePreviewKey>('admin');
+  const [selectedDay, setSelectedDay] = useState<number>(10);
+  const [highlightedSpace, setHighlightedSpace] = useState<'member' | 'admin'>('admin');
 
   const roleData = RBAC_PREVIEW[activeRole];
   const activePermsCount = Object.values(roleData.perms).filter(Boolean).length;
+  const selectedDayMeta = DEC_2026_CELLS.find((c) => c.inMonth && c.day === selectedDay);
 
   const primaryHref =
     hydrated && isAuthenticated
@@ -199,8 +302,8 @@ export default function LandingPage() {
       </header>
 
       <main id="contenu" className="flex-1">
-        {/* HERO SECTION — Architectural Notebook Grid + Centered Editorial Copy + Widescreen Real-UI Player */}
-        <section className="notebook-grid-bg relative overflow-hidden border-b border-border-hairline">
+        {/* HERO SECTION — Animated Notebook Grid + Centered Editorial Copy + Widescreen Real-UI Player */}
+        <section className="notebook-grid-bg border-b border-border-hairline">
           <div className="max-w-[1160px] mx-auto px-5 sm:px-8 pt-12 pb-16 sm:pt-16 sm:pb-24 flex flex-col items-center">
             {/* Editorial Headline */}
             <div className="max-w-[740px] text-center flex flex-col items-center gap-5">
@@ -233,7 +336,6 @@ export default function LandingPage() {
 
             {/* Widescreen Real-UI Interactive Demo Cinema Stage */}
             <div className="animate-hero-enter-delay-2 relative w-full max-w-[1060px] mt-10 sm:mt-14">
-              {/* Subtle Cobalt Ambient Halo */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute -inset-x-6 -top-6 h-48 rounded-full bg-primary/12 dark:bg-primary/20 blur-3xl -z-10"
@@ -265,10 +367,10 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* SECTION 2 — Asymmetric Architectural Bento (No generic 3-equal-cards template) */}
+        {/* SECTION 2 — Asymmetric Architectural Bento */}
         <section id="produit" className="bg-surface py-16 sm:py-24">
           <div className="max-w-[1160px] mx-auto px-5 sm:px-8 flex flex-col gap-10">
-            <div className="max-w-[620px] flex flex-col gap-2">
+            <ScrollReveal className="max-w-[620px] flex flex-col gap-2">
               <h2 className="text-[28px] sm:text-[36px] leading-[1.14] font-bold tracking-[-0.025em] text-ink">
                 Tout le pilotage d&apos;exploitation, pensé dans le détail.
               </h2>
@@ -276,164 +378,392 @@ export default function LandingPage() {
                 Chaque écran répond à une tâche précise d&apos;administration, sans bruit visuel
                 ni menus superflus.
               </p>
-            </div>
+            </ScrollReveal>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Bento 1 (Wide 7 cols): Directory & Signed Resend Invitations */}
-              <article className="lg:col-span-7 bg-background border border-border-hairline rounded-card p-6 sm:p-7 flex flex-col justify-between gap-6 hover:border-border-hover transition-colors">
-                <div className="flex flex-col gap-2.5">
-                  <div className="inline-flex items-center gap-2 text-[12px] font-mono font-semibold text-primary">
-                    <Users className="w-4 h-4" strokeWidth={1.9} />
-                    <span>Annuaire &amp; onboarding</span>
+              <ScrollReveal delayMs={40} className="lg:col-span-7">
+                <article className="h-full bg-background border border-border-hairline rounded-card p-6 sm:p-7 flex flex-col justify-between gap-6 hover:border-border-hover transition-colors">
+                  <div className="flex flex-col gap-3">
+                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
+                      <Users className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Annuaire &amp; onboarding</span>
+                    </div>
+                    <h3 className="text-[20px] font-bold tracking-[-0.02em] text-ink">
+                      Invitations signées par e-mail et modération instantanée.
+                    </h3>
+                    <p className="text-[14px] leading-relaxed text-ink-secondary max-w-[520px]">
+                      Envoyez un lien d&apos;activation Resend valable 7 jours, approuvez les
+                      inscriptions manuelles, changez un rôle ou révoquez toutes les sessions
+                      actives d&apos;un compte en un clic.
+                    </p>
                   </div>
-                  <h3 className="text-[20px] font-bold tracking-[-0.02em] text-ink">
-                    Invitations signées par e-mail et modération instantanée.
-                  </h3>
-                  <p className="text-[14px] leading-relaxed text-ink-secondary max-w-[520px]">
-                    Envoyez un lien d&apos;activation Resend valable 7 jours, approuvez les
-                    inscriptions manuelles, changez un rôle ou révoquez toutes les sessions actives
-                    d&apos;un compte en un clic.
-                  </p>
-                </div>
 
-                {/* Miniature Pipeline Visual */}
-                <div className="bg-surface border border-border-hairline rounded-[12px] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="flex items-center gap-2.5 p-2.5 rounded-[8px] bg-surface-subtle border border-border-hairline">
-                    <span className="w-7 h-7 rounded-badge bg-primary-wash text-on-primary-wash flex items-center justify-center shrink-0">
-                      <Mail className="w-3.5 h-3.5" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[12px] font-semibold text-ink truncate">1. Invitation</p>
-                      <p className="text-[10.5px] text-ink-secondary font-mono truncate">
-                        Resend · HMAC
-                      </p>
+                  {/* Miniature Pipeline Visual */}
+                  <div className="bg-surface border border-border-hairline rounded-[12px] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="flex items-center gap-2.5 p-3 rounded-[9px] bg-surface-subtle border border-border-hairline">
+                      <span className="w-8 h-8 rounded-badge bg-primary-wash text-on-primary-wash flex items-center justify-center shrink-0">
+                        <Mail className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-semibold text-ink truncate">
+                          1. Invitation
+                        </p>
+                        <p className="text-[11px] text-ink-secondary truncate">
+                          E-mail signé 7 j
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 p-3 rounded-[9px] bg-surface-subtle border border-border-hairline">
+                      <span className="w-8 h-8 rounded-badge bg-primary-wash text-on-primary-wash flex items-center justify-center shrink-0">
+                        <KeyRound className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-semibold text-ink truncate">
+                          2. Activation
+                        </p>
+                        <p className="text-[11px] text-ink-secondary truncate">
+                          Lien unique · scrypt
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 p-3 rounded-[9px] bg-success-container/60 border border-success/25">
+                      <span className="w-8 h-8 rounded-badge bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+                        <Check className="w-4 h-4" strokeWidth={2.4} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-semibold text-ink truncate">
+                          3. Compte actif
+                        </p>
+                        <p className="text-[11px] text-on-success-container truncate">
+                          Session sécurisée
+                        </p>
+                      </div>
                     </div>
                   </div>
+                </article>
+              </ScrollReveal>
 
-                  <div className="flex items-center gap-2.5 p-2.5 rounded-[8px] bg-surface-subtle border border-border-hairline">
-                    <span className="w-7 h-7 rounded-badge bg-primary-wash text-on-primary-wash flex items-center justify-center shrink-0">
-                      <KeyRound className="w-3.5 h-3.5" />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[12px] font-semibold text-ink truncate">2. Activation</p>
-                      <p className="text-[10.5px] text-ink-secondary font-mono truncate">
-                        jti unique · scrypt
-                      </p>
+              {/* Bento 2 (5 cols): Real Interactive Calendar & Audit Preview */}
+              <ScrollReveal delayMs={120} className="lg:col-span-5">
+                <article className="h-full bg-background border border-border-hairline rounded-card p-6 sm:p-7 flex flex-col justify-between gap-5 hover:border-border-hover transition-colors">
+                  <div className="flex flex-col gap-3">
+                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
+                      <Calendar className="w-3.5 h-3.5" strokeWidth={2} />
+                      <span>Journal d&apos;activité</span>
+                    </div>
+                    <h3 className="text-[20px] font-bold tracking-[-0.02em] text-ink">
+                      Traçabilité par jour, mois et export CSV.
+                    </h3>
+                    <p className="text-[14px] leading-relaxed text-ink-secondary">
+                      Cliquez sur une date pour filtrer instantanément les blocages, promotions et
+                      modifications consignés, paginés 10 par 10.
+                    </p>
+                  </div>
+
+                  {/* Polished Interactive Calendar Widget */}
+                  <div className="bg-surface border border-border-hairline rounded-[14px] p-4 shadow-xs flex flex-col gap-3">
+                    {/* Calendar Header */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[13.5px] font-bold tracking-[-0.01em] text-ink">
+                          Décembre 2026
+                        </span>
+                        <span className="px-2 py-0.5 rounded-badge bg-surface-subtle border border-border-hairline text-[10.5px] font-medium text-ink-secondary">
+                          10 / page · CSV
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span
+                          aria-hidden="true"
+                          className="w-6 h-6 rounded-[6px] border border-border-hairline bg-surface-subtle text-ink-secondary flex items-center justify-center"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="w-6 h-6 rounded-[6px] border border-border-hairline bg-surface-subtle text-ink-secondary flex items-center justify-center"
+                        >
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Weekday Header */}
+                    <div className="grid grid-cols-7 gap-1 text-center">
+                      {WEEKDAYS.map((wd) => (
+                        <span
+                          key={wd}
+                          className="text-[10.5px] font-semibold text-ink-secondary/80 py-0.5"
+                        >
+                          {wd}
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Days Grid */}
+                    <div className="grid grid-cols-7 gap-1">
+                      {DEC_2026_CELLS.map((cell, idx) => {
+                        const isSelected = cell.inMonth && cell.day === selectedDay;
+                        const dotColor =
+                          cell.events?.tone === 'danger'
+                            ? 'bg-danger'
+                            : cell.events?.tone === 'success'
+                              ? 'bg-success'
+                              : 'bg-primary';
+                        return (
+                          <button
+                            key={`${cell.day}-${idx}`}
+                            type="button"
+                            disabled={!cell.inMonth}
+                            onClick={() => cell.inMonth && setSelectedDay(cell.day)}
+                            className={`relative h-8 rounded-[8px] flex flex-col items-center justify-center text-[11.5px] font-semibold tabular-nums transition-all ${
+                              !cell.inMonth
+                                ? 'text-ink-secondary/35 cursor-default'
+                                : isSelected
+                                  ? 'bg-primary text-on-primary shadow-[0_4px_12px_rgba(37,71,208,0.32)]'
+                                  : cell.events
+                                    ? 'bg-surface-subtle text-ink hover:bg-primary-wash/70 hover:text-primary'
+                                    : 'text-ink-secondary hover:bg-surface-subtle'
+                            }`}
+                          >
+                            <span>{cell.day}</span>
+                            {cell.events && (
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
+                                  isSelected ? 'bg-white' : dotColor
+                                }`}
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Live Selected Day Activity Strip */}
+                    <div
+                      key={selectedDay}
+                      className="animate-scene-in pt-2.5 border-t border-border-hairline flex items-center justify-between gap-2 text-[11.5px]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-1.5 py-0.5 rounded-[5px] bg-primary-wash text-on-primary-wash font-semibold shrink-0 tabular-nums">
+                          {selectedDay} déc.
+                        </span>
+                        <span className="text-ink font-medium truncate">
+                          {selectedDayMeta?.events
+                            ? selectedDayMeta.events.label
+                            : 'Aucune anomalie enregistrée ce jour'}
+                        </span>
+                      </div>
+                      {selectedDayMeta?.events && (
+                        <span className="text-[10.5px] font-semibold text-ink-secondary shrink-0 tabular-nums">
+                          {selectedDayMeta.events.count} évts
+                        </span>
+                      )}
                     </div>
                   </div>
+                </article>
+              </ScrollReveal>
 
-                  <div className="flex items-center gap-2.5 p-2.5 rounded-[8px] bg-success-container/60 border border-success/25">
-                    <span className="w-7 h-7 rounded-badge bg-success-container text-on-success-container flex items-center justify-center shrink-0">
-                      <Check className="w-3.5 h-3.5" strokeWidth={2.4} />
-                    </span>
-                    <div className="min-w-0">
-                      <p className="text-[12px] font-semibold text-ink truncate">3. Compte actif</p>
-                      <p className="text-[10.5px] text-on-success-container font-mono truncate">
-                        Session HttpOnly
+              {/* Bento 3 (Full 12 cols): Concrete Visual Comparison of Isolated Member Portal vs Back-Office */}
+              <ScrollReveal delayMs={160} className="lg:col-span-12">
+                <article className="bg-background border border-border-hairline rounded-card p-6 sm:p-8 flex flex-col gap-6 hover:border-border-hover transition-colors">
+                  <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+                    <div className="max-w-[580px] flex flex-col gap-2.5">
+                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
+                        <Lock className="w-3.5 h-3.5" strokeWidth={2} />
+                        <span>Cloisonnement des espaces</span>
+                      </div>
+                      <h3 className="text-[22px] sm:text-[24px] font-bold tracking-[-0.02em] text-ink">
+                        Vos clients d&apos;un côté, votre équipe de l&apos;autre.
+                      </h3>
+                      <p className="text-[14px] leading-relaxed text-ink-secondary">
+                        Une seule page de connexion, mais deux environnements totalement étanches.
+                        Un membre inscrit ne peut jamais voir les autres utilisateurs ni accéder aux
+                        routes d&apos;administration.
                       </p>
                     </div>
-                  </div>
-                </div>
-              </article>
 
-              {/* Bento 2 (5 cols): Audit Log & Calendar Picker */}
-              <article className="lg:col-span-5 bg-background border border-border-hairline rounded-card p-6 sm:p-7 flex flex-col justify-between gap-6 hover:border-border-hover transition-colors">
-                <div className="flex flex-col gap-2.5">
-                  <div className="inline-flex items-center gap-2 text-[12px] font-mono font-semibold text-primary">
-                    <Calendar className="w-4 h-4" strokeWidth={1.9} />
-                    <span>Journal d&apos;activité</span>
-                  </div>
-                  <h3 className="text-[20px] font-bold tracking-[-0.02em] text-ink">
-                    Traçabilité par jour, mois et export CSV.
-                  </h3>
-                  <p className="text-[14px] leading-relaxed text-ink-secondary">
-                    Chaque blocage, promotion de rôle ou modification de réglage consigne son
-                    auteur, son motif et son état avant/après, paginé 10 par 10.
-                  </p>
-                </div>
-
-                {/* Miniature Calendar Strip */}
-                <div className="bg-surface border border-border-hairline rounded-[12px] p-3.5 flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between text-[11.5px]">
-                    <span className="font-semibold text-ink">Décembre 2026</span>
-                    <span className="font-mono text-[10.5px] text-ink-secondary">
-                      10 / page · CSV
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-7 gap-1.5">
-                    {CALENDAR_DAYS.map((day) => (
-                      <div
-                        key={day.d}
-                        className={`h-7 rounded-[6px] flex flex-col items-center justify-center text-[11px] font-mono tabular-nums ${
-                          day.selected
-                            ? 'bg-primary text-on-primary font-bold'
-                            : 'bg-surface-subtle text-ink-secondary'
+                    {/* Interactive Focus Pill */}
+                    <div
+                      role="tablist"
+                      aria-label="Comparer les deux espaces"
+                      className="inline-flex items-center p-1 rounded-control bg-surface border border-border-hairline w-fit shrink-0"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={highlightedSpace === 'member'}
+                        onClick={() => setHighlightedSpace('member')}
+                        className={`h-8 px-3 rounded-[6px] text-[12.5px] font-semibold transition-all ${
+                          highlightedSpace === 'member'
+                            ? 'bg-primary text-on-primary shadow-xs'
+                            : 'text-ink-secondary hover:text-ink'
                         }`}
                       >
-                        <span>{day.d}</span>
-                        {day.active && !day.selected && (
-                          <span className="w-1 h-1 rounded-full bg-primary mt-0.5" />
-                        )}
+                        Vue Membre
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={highlightedSpace === 'admin'}
+                        onClick={() => setHighlightedSpace('admin')}
+                        className={`h-8 px-3 rounded-[6px] text-[12.5px] font-semibold transition-all ${
+                          highlightedSpace === 'admin'
+                            ? 'bg-primary text-on-primary shadow-xs'
+                            : 'text-ink-secondary hover:text-ink'
+                        }`}
+                      >
+                        Vue Équipe
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Two Concrete Mini-App Windows Side by Side */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Window 1: Member Portal */}
+                    <div
+                      onClick={() => setHighlightedSpace('member')}
+                      className={`cursor-pointer rounded-[14px] border bg-surface overflow-hidden transition-all duration-200 ${
+                        highlightedSpace === 'member'
+                          ? 'border-primary ring-2 ring-primary/15 shadow-elevated'
+                          : 'border-border-hairline opacity-90 hover:opacity-100'
+                      }`}
+                    >
+                      {/* Mini Window Chrome */}
+                      <div className="px-4 py-2.5 bg-surface-subtle border-b border-border-hairline flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-6 h-6 rounded-full bg-surface-muted text-ink text-[10px] font-bold flex items-center justify-center shrink-0">
+                            SB
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[12px] font-bold text-ink truncate">
+                              Sarah Benali · Utilisateur
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-badge bg-surface border border-border-hairline font-mono text-[10.5px] text-ink-secondary shrink-0">
+                          /espace-membre
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              </article>
 
-              {/* Bento 3 (Full 12 cols): Strict Member vs Back-Office Isolation */}
-              <article className="lg:col-span-12 bg-background border border-border-hairline rounded-card p-6 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center hover:border-border-hover transition-colors">
-                <div className="lg:col-span-5 flex flex-col gap-2.5">
-                  <div className="inline-flex items-center gap-2 text-[12px] font-mono font-semibold text-primary">
-                    <Lock className="w-4 h-4" strokeWidth={1.9} />
-                    <span>Cloisonnement des espaces</span>
-                  </div>
-                  <h3 className="text-[20px] font-bold tracking-[-0.02em] text-ink">
-                    Un portail membre isolé, distinct du back-office.
-                  </h3>
-                  <p className="text-[14px] leading-relaxed text-ink-secondary">
-                    À la connexion, les comptes standards sont routés vers leur espace personnel
-                    sécurisé sans jamais exposer les données globales, tandis que les équipes
-                    autorisées accèdent au back-office selon leur matrice RBAC.
-                  </p>
-                </div>
+                      {/* Mini App Body */}
+                      <div className="p-4 flex flex-col gap-3">
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="p-2.5 rounded-[9px] bg-surface-subtle border border-border-hairline flex items-center gap-2">
+                            <User className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-[11.5px] font-semibold text-ink truncate">
+                                Mon profil
+                              </p>
+                              <p className="text-[10px] text-ink-secondary truncate">
+                                Informations &amp; e-mail
+                              </p>
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-[9px] bg-surface-subtle border border-border-hairline flex items-center gap-2">
+                            <CreditCard className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-[11.5px] font-semibold text-ink truncate">
+                                Forfait Pro
+                              </p>
+                              <p className="text-[10px] text-ink-secondary truncate">
+                                Abonnement actif
+                              </p>
+                            </div>
+                          </div>
+                        </div>
 
-                <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div className="bg-surface border border-border-hairline rounded-[12px] p-4 flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11.5px] font-semibold text-primary">
-                        /espace-membre
-                      </span>
-                      <span className="px-2 py-0.5 rounded-badge bg-surface-muted text-ink-secondary text-[10.5px] font-semibold">
-                        Utilisateur
-                      </span>
+                        <div className="px-3 py-2 rounded-[9px] bg-danger-container/60 border border-danger/20 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ShieldAlert className="w-3.5 h-3.5 text-on-danger-container shrink-0" />
+                            <span className="text-[11.5px] font-semibold text-on-danger-container truncate">
+                              Accès au back-office et aux autres comptes bloqué
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10px] font-bold text-on-danger-container shrink-0">
+                            403
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-[13px] text-ink-secondary leading-relaxed">
-                      Profil personnel, forfait, changement de mot de passe et journal limité à
-                      ses propres événements.
-                    </p>
-                  </div>
 
-                  <div className="bg-surface border border-primary/30 rounded-[12px] p-4 flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[11.5px] font-semibold text-primary">
-                        /dashboard
-                      </span>
-                      <span className="px-2 py-0.5 rounded-badge bg-primary-wash text-on-primary-wash text-[10.5px] font-semibold">
-                        Support · Admin · Super admin
-                      </span>
+                    {/* Window 2: Back-Office */}
+                    <div
+                      onClick={() => setHighlightedSpace('admin')}
+                      className={`cursor-pointer rounded-[14px] border bg-surface overflow-hidden transition-all duration-200 ${
+                        highlightedSpace === 'admin'
+                          ? 'border-primary ring-2 ring-primary/15 shadow-elevated'
+                          : 'border-border-hairline opacity-90 hover:opacity-100'
+                      }`}
+                    >
+                      {/* Mini Window Chrome */}
+                      <div className="px-4 py-2.5 bg-surface-subtle border-b border-border-hairline flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-6 h-6 rounded-full bg-primary text-on-primary text-[10px] font-bold flex items-center justify-center shrink-0">
+                            KM
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[12px] font-bold text-ink truncate">
+                              Konrad Mdg · Équipe autorisée
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-badge bg-primary-wash text-on-primary-wash font-mono text-[10.5px] font-semibold shrink-0">
+                          /dashboard
+                        </span>
+                      </div>
+
+                      {/* Mini App Body */}
+                      <div className="p-4 flex flex-col gap-3">
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="p-2.5 rounded-[9px] bg-surface-subtle border border-border-hairline flex items-center gap-2">
+                            <LayoutGrid className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-[11.5px] font-semibold text-ink truncate">
+                                Pilotage &amp; KPI
+                              </p>
+                              <p className="text-[10px] text-ink-secondary truncate">
+                                1 248 comptes actifs
+                              </p>
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-[9px] bg-surface-subtle border border-border-hairline flex items-center gap-2">
+                            <Activity className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-[11.5px] font-semibold text-ink truncate">
+                                Modération &amp; Audit
+                              </p>
+                              <p className="text-[10px] text-ink-secondary truncate">
+                                Rôles, blocage, logs
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="px-3 py-2 rounded-[9px] bg-success-container/60 border border-success/25 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ShieldCheck className="w-3.5 h-3.5 text-on-success-container shrink-0" />
+                            <span className="text-[11.5px] font-semibold text-on-success-container truncate">
+                              Permissions vérifiées sur chaque route API
+                            </span>
+                          </div>
+                          <span className="font-mono text-[10px] font-bold text-on-success-container shrink-0">
+                            RBAC
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <p className="text-[13px] text-ink-secondary leading-relaxed">
-                      Indicateurs temps réel, modération des comptes, rôles granulaires, paramètres
-                      d&apos;accès et sauvegardes JSON.
-                    </p>
                   </div>
-                </div>
-              </article>
+                </article>
+              </ScrollReveal>
             </div>
           </div>
         </section>
 
-        {/* SECTION 3 — Deep Cobalt Notebook-Grid RBAC Section */}
+        {/* SECTION 3 — Deep Cobalt Animated Notebook-Grid RBAC Section */}
         <section
           id="roles"
           className="cobalt-grid-bg text-white py-16 sm:py-24 border-y border-white/10"
@@ -535,10 +865,10 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* SECTION 4 — Architectural Engineering Specification Ledger on Notebook Grid */}
+        {/* SECTION 4 — Architectural Engineering Specification Ledger with Choreographed Scroll Reveal */}
         <section id="securite" className="notebook-grid-bg py-16 sm:py-24">
           <div className="max-w-[1160px] mx-auto px-5 sm:px-8 flex flex-col gap-10">
-            <div className="max-w-[640px] flex flex-col gap-2">
+            <ScrollReveal className="max-w-[640px] flex flex-col gap-2">
               <h2 className="text-[28px] sm:text-[36px] leading-[1.14] font-bold tracking-[-0.025em] text-ink">
                 Construit pour résister aux conditions réelles de production.
               </h2>
@@ -546,109 +876,65 @@ export default function LandingPage() {
                 Sécurité vérifiée côté serveur sur chaque route API, de l&apos;authentification
                 jusqu&apos;à la base PostgreSQL.
               </p>
-            </div>
+            </ScrollReveal>
 
             <div className="bg-surface/90 backdrop-blur-sm border border-border-hairline rounded-[16px] grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 divide-border-hairline overflow-hidden shadow-card">
-              <div className="p-6 sm:p-7 flex items-start gap-4 md:border-b md:border-r border-border-hairline">
-                <span className="font-mono text-[12px] font-bold text-primary bg-primary-wash px-2 py-1 rounded-badge shrink-0">
-                  01
-                </span>
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-primary shrink-0" strokeWidth={1.9} />
-                    <h3 className="text-[16px] font-bold text-ink">
-                      Sessions signées &amp; révocation instantanée
-                    </h3>
+              {SECURITY_SPECS.map((item, idx) => {
+                const Icon = item.icon;
+                const cellBorders =
+                  idx === 0
+                    ? 'md:border-b md:border-r border-border-hairline'
+                    : idx === 1
+                      ? 'md:border-b border-border-hairline'
+                      : idx === 2
+                        ? 'md:border-r border-border-hairline'
+                        : '';
+                return (
+                  <div key={item.index} className={cellBorders}>
+                    <ScrollReveal
+                      delayMs={idx * 110}
+                      className="h-full p-6 sm:p-7 flex items-start gap-4 hover:bg-surface-subtle/60 transition-colors"
+                    >
+                      <span className="font-mono text-[12px] font-bold text-primary bg-primary-wash px-2 py-1 rounded-badge shrink-0">
+                        {item.index}
+                      </span>
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex items-center gap-2">
+                          <Icon className="w-4 h-4 text-primary shrink-0" strokeWidth={1.9} />
+                          <h3 className="text-[16px] font-bold text-ink">{item.title}</h3>
+                        </div>
+                        <p className="text-[13.5px] leading-relaxed text-ink-secondary">
+                          {item.content}
+                        </p>
+                      </div>
+                    </ScrollReveal>
                   </div>
-                  <p className="text-[13.5px] leading-relaxed text-ink-secondary">
-                    Mots de passe hachés en <code className="font-mono text-[12px]">scrypt</code>{' '}
-                    avec sel unique, cookies <code className="font-mono text-[12px]">HttpOnly</code>{' '}
-                    signés HMAC-SHA256, Google OAuth 2.0 vérifié et invalidation immédiate via{' '}
-                    <code className="font-mono text-[12px]">sessionVersion</code>.
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-6 sm:p-7 flex items-start gap-4 md:border-b border-border-hairline">
-                <span className="font-mono text-[12px] font-bold text-primary bg-primary-wash px-2 py-1 rounded-badge shrink-0">
-                  02
-                </span>
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-primary shrink-0" strokeWidth={1.9} />
-                    <h3 className="text-[16px] font-bold text-ink">
-                      Jetons à usage unique strict
-                    </h3>
-                  </div>
-                  <p className="text-[13.5px] leading-relaxed text-ink-secondary">
-                    Chaque invitation, lien magique ou réinitialisation embarque un identifiant{' '}
-                    <code className="font-mono text-[12px]">jti</code> consommé atomiquement en
-                    base : aucun lien intercepté ne peut être rejoué.
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-6 sm:p-7 flex items-start gap-4 md:border-r border-border-hairline">
-                <span className="font-mono text-[12px] font-bold text-primary bg-primary-wash px-2 py-1 rounded-badge shrink-0">
-                  03
-                </span>
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <Database className="w-4 h-4 text-primary shrink-0" strokeWidth={1.9} />
-                    <h3 className="text-[16px] font-bold text-ink">
-                      PostgreSQL isolé &amp; fail-closed
-                    </h3>
-                  </div>
-                  <p className="text-[13.5px] leading-relaxed text-ink-secondary">
-                    Persistance Supabase (<code className="font-mono text-[12px]">eu-west-1</code>)
-                    avec Row Level Security activé, schéma privé{' '}
-                    <code className="font-mono text-[12px]">pulse_private</code> inaccessible au
-                    navigateur et mode fail-closed en production.
-                  </p>
-                </div>
-              </div>
-
-              <div className="p-6 sm:p-7 flex items-start gap-4">
-                <span className="font-mono text-[12px] font-bold text-primary bg-primary-wash px-2 py-1 rounded-badge shrink-0">
-                  04
-                </span>
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center gap-2">
-                    <Shield className="w-4 h-4 text-primary shrink-0" strokeWidth={1.9} />
-                    <h3 className="text-[16px] font-bold text-ink">
-                      Défense HTTP, CSRF &amp; anti brute-force
-                    </h3>
-                  </div>
-                  <p className="text-[13.5px] leading-relaxed text-ink-secondary">
-                    En-têtes <code className="font-mono text-[12px]">CSP</code> et{' '}
-                    <code className="font-mono text-[12px]">HSTS</code>, vérification{' '}
-                    <code className="font-mono text-[12px]">Origin</code> sur toutes les mutations,
-                    verrouillage anti brute-force et honeypot anti-spam.
-                  </p>
-                </div>
-              </div>
+                );
+              })}
             </div>
 
             {/* Closing CTA Card */}
-            <div className="mt-4 cobalt-grid-bg text-white rounded-[16px] p-7 sm:p-10 border border-white/15 shadow-[0_24px_60px_-24px_rgba(15,23,42,0.45)] flex flex-col md:flex-row md:items-center justify-between gap-6">
-              <div className="max-w-[560px] flex flex-col gap-2">
-                <h2 className="text-[24px] sm:text-[30px] leading-tight font-bold tracking-[-0.025em] text-white">
-                  Prêt à explorer PulseAdmin en conditions réelles ?
-                </h2>
-                <p className="text-[14.5px] text-[#C7D4FA] leading-relaxed">
-                  Créez un compte membre en quelques secondes ou connectez-vous avec votre accès
-                  administrateur.
-                </p>
-              </div>
+            <ScrollReveal delayMs={140} className="mt-4">
+              <div className="cobalt-grid-bg text-white rounded-[16px] p-7 sm:p-10 border border-white/15 shadow-[0_24px_60px_-24px_rgba(15,23,42,0.45)] flex flex-col md:flex-row md:items-center justify-between gap-6">
+                <div className="max-w-[560px] flex flex-col gap-2">
+                  <h2 className="text-[24px] sm:text-[30px] leading-tight font-bold tracking-[-0.025em] text-white">
+                    Prêt à explorer PulseAdmin en conditions réelles ?
+                  </h2>
+                  <p className="text-[14.5px] text-[#C7D4FA] leading-relaxed">
+                    Créez un compte membre en quelques secondes ou connectez-vous avec votre accès
+                    administrateur.
+                  </p>
+                </div>
 
-              <Link
-                href={primaryHref}
-                className="h-11 px-6 rounded-control bg-white text-[#142561] text-[14px] font-semibold hover:bg-[#EEF2FF] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.22)]"
-              >
-                <span>{primaryLabel}</span>
-                <ArrowRight className="w-4 h-4" strokeWidth={2} />
-              </Link>
-            </div>
+                <Link
+                  href={primaryHref}
+                  className="h-11 px-6 rounded-control bg-white text-[#142561] text-[14px] font-semibold hover:bg-[#EEF2FF] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.22)]"
+                >
+                  <span>{primaryLabel}</span>
+                  <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                </Link>
+              </div>
+            </ScrollReveal>
           </div>
         </section>
       </main>
