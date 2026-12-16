@@ -210,7 +210,7 @@ export function ProductDemoPlayer() {
           <span className="w-2.5 h-2.5 rounded-full bg-border-strong" />
         </div>
 
-        <div className="px-3 py-1 rounded-[7px] bg-background border border-border-hairline font-mono text-[11px] text-ink-secondary truncate max-w-[260px] sm:max-w-none">
+        <div className="px-2.5 sm:px-3 py-1 rounded-[7px] bg-background border border-border-hairline font-mono text-[10px] sm:text-[11px] text-ink-secondary truncate max-w-[175px] sm:max-w-none">
           pulseadmin-iota.vercel.app/{scene === 0 ? 'dashboard' : scene === 3 ? 'roles' : 'utilisateurs'}
         </div>
 
@@ -226,7 +226,7 @@ export function ProductDemoPlayer() {
       </div>
 
       {/* REAL PULSEADMIN SHELL VIEWPORT */}
-      <div className="relative flex min-h-[430px] sm:min-h-[480px] bg-background text-ink select-none overflow-hidden">
+      <div className="relative flex min-h-[370px] sm:min-h-[480px] bg-background text-ink select-none overflow-hidden">
         {/* Real PulseAdmin Sidebar */}
         <aside className="hidden md:flex w-[196px] bg-surface border-r border-border-hairline p-4 flex-col justify-between shrink-0">
           <div className="flex flex-col gap-5">
@@ -823,8 +823,8 @@ export function ProductDemoPlayer() {
       </div>
 
       {/* Chapter Timeline Bar */}
-      <div className="px-4 py-3 bg-surface-subtle border-t border-border-hairline flex flex-col gap-2.5">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+      <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-surface-subtle border-t border-border-hairline flex flex-col gap-2 sm:gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2">
           {SCENES.map((s) => {
             const active = s.id === scene;
             return (
@@ -832,14 +832,16 @@ export function ProductDemoPlayer() {
                 key={s.id}
                 type="button"
                 onClick={() => setScene(s.id)}
-                className={`relative overflow-hidden px-3 py-2 rounded-[9px] text-left border transition-colors ${
+                className={`relative overflow-hidden px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-[8px] sm:rounded-[9px] text-left border transition-colors ${
                   active
                     ? 'bg-surface border-primary/40 text-ink'
                     : 'bg-background/60 border-border-hairline text-ink-secondary hover:text-ink hover:bg-surface'
                 }`}
               >
-                <span className="block text-[12px] font-semibold truncate">{s.title}</span>
-                <span className="block text-[10.5px] text-ink-secondary truncate mt-0.5">
+                <span className="block text-[11px] sm:text-[12px] font-semibold truncate">
+                  {s.title}
+                </span>
+                <span className="block text-[10px] sm:text-[10.5px] text-ink-secondary truncate mt-0.5">
                   {s.breadcrumb}
                 </span>
                 {active && playing && (
@@ -852,7 +854,7 @@ export function ProductDemoPlayer() {
             );
           })}
         </div>
-        <p className="text-[12px] text-ink-secondary text-center sm:text-left">
+        <p className="text-[11px] sm:text-[12px] text-ink-secondary text-center sm:text-left">
           {currentScene.caption}
         </p>
       </div>

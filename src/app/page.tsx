@@ -232,6 +232,13 @@ export default function LandingPage() {
         : 'Mon espace membre'
       : 'Accéder à PulseAdmin';
 
+  const primaryLabelMobile =
+    hydrated && isAuthenticated
+      ? hasBackofficeAccess
+        ? 'Back-office'
+        : 'Mon espace'
+      : 'Connexion';
+
   return (
     <div className="min-h-dvh bg-background text-ink flex flex-col">
       {/* Skip link for keyboard navigation */}
@@ -244,15 +251,15 @@ export default function LandingPage() {
 
       {/* Sticky Top Navbar */}
       <header className="sticky top-0 z-40 bg-background/85 backdrop-blur-md border-b border-border-hairline pt-[env(safe-area-inset-top)]">
-        <div className="max-w-[1160px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-2.5 sm:gap-4">
           <Link
             href="/"
-            className="inline-flex items-center gap-2.5 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="inline-flex items-center gap-2 sm:gap-2.5 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background shrink-0"
           >
-            <span className="w-8 h-8 rounded-badge bg-primary flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(37,71,208,0.28)]">
+            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-badge bg-primary flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(37,71,208,0.28)]">
               <svg
-                width="17"
-                height="17"
+                width="15"
+                height="15"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="#FFFFFF"
@@ -260,11 +267,14 @@ export default function LandingPage() {
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
+                className="sm:w-[17px] sm:h-[17px]"
               >
                 <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
               </svg>
             </span>
-            <span className="text-[16px] font-bold tracking-[-0.02em] text-ink">PulseAdmin</span>
+            <span className="text-[15px] sm:text-[16px] font-bold tracking-[-0.02em] text-ink">
+              PulseAdmin
+            </span>
           </Link>
 
           <nav aria-label="Navigation principale" className="hidden md:flex items-center gap-7">
@@ -288,13 +298,14 @@ export default function LandingPage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5">
             <ThemeToggle />
             <Link
               href={primaryHref}
-              className="h-9 px-4 rounded-control bg-primary text-on-primary text-[13px] font-semibold border-b border-primary-hover hover:bg-primary-hover active:scale-[0.98] transition-all inline-flex items-center gap-1.5 whitespace-nowrap"
+              className="h-8 sm:h-9 px-3 sm:px-4 rounded-control bg-primary text-on-primary text-[12px] sm:text-[13px] font-semibold border-b border-primary-hover hover:bg-primary-hover active:scale-[0.98] transition-all inline-flex items-center gap-1.5 whitespace-nowrap"
             >
-              <span>{primaryLabel}</span>
+              <span className="sm:hidden">{primaryLabelMobile}</span>
+              <span className="hidden sm:inline">{primaryLabel}</span>
               <ArrowRight className="w-3.5 h-3.5" strokeWidth={2} />
             </Link>
           </div>
@@ -304,22 +315,22 @@ export default function LandingPage() {
       <main id="contenu" className="flex-1">
         {/* HERO SECTION — Animated Notebook Grid + Centered Editorial Copy + Widescreen Real-UI Player */}
         <section className="notebook-grid-bg border-b border-border-hairline">
-          <div className="max-w-[1160px] mx-auto px-5 sm:px-8 pt-12 pb-16 sm:pt-16 sm:pb-24 flex flex-col items-center">
+          <div className="max-w-[1160px] mx-auto px-4 sm:px-8 pt-9 pb-12 sm:pt-16 sm:pb-24 flex flex-col items-center">
             {/* Editorial Headline */}
-            <div className="max-w-[740px] text-center flex flex-col items-center gap-5">
-              <h1 className="animate-hero-enter text-[34px] sm:text-[48px] lg:text-[56px] leading-[1.06] font-bold tracking-[-0.035em] text-ink">
+            <div className="max-w-[740px] text-center flex flex-col items-center gap-4 sm:gap-5">
+              <h1 className="animate-hero-enter text-[28px] sm:text-[46px] lg:text-[56px] leading-[1.12] sm:leading-[1.06] font-bold tracking-[-0.03em] sm:tracking-[-0.035em] text-ink">
                 Le back-office clair pour piloter vos utilisateurs et vos droits.
               </h1>
 
-              <p className="animate-hero-enter-delay-1 max-w-[600px] text-[15.5px] sm:text-[17px] leading-[1.6] text-ink-secondary">
+              <p className="animate-hero-enter-delay-1 max-w-[600px] text-[14px] sm:text-[17px] leading-[1.55] sm:leading-[1.6] text-ink-secondary">
                 Filtrez vos clients, bloquez un compte en un clic, ajustez la matrice RBAC et
                 tracez chaque opération dans un journal horodaté persisté sur PostgreSQL.
               </p>
 
-              <div className="animate-hero-enter-delay-2 flex flex-col sm:flex-row items-center justify-center gap-3 pt-1 w-full sm:w-auto">
+              <div className="animate-hero-enter-delay-2 flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-3 pt-1 w-full sm:w-auto">
                 <Link
                   href={primaryHref}
-                  className="w-full sm:w-auto h-11 px-6 rounded-control bg-primary text-on-primary text-[14px] font-semibold border-b border-primary-hover hover:bg-primary-hover active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(37,71,208,0.28)]"
+                  className="w-full sm:w-auto h-10 sm:h-11 px-5 sm:px-6 rounded-control bg-primary text-on-primary text-[13.5px] sm:text-[14px] font-semibold border-b border-primary-hover hover:bg-primary-hover active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(37,71,208,0.28)]"
                 >
                   <span>{primaryLabel}</span>
                   <ArrowRight className="w-4 h-4" strokeWidth={2} />
@@ -327,7 +338,7 @@ export default function LandingPage() {
 
                 <a
                   href="#roles"
-                  className="w-full sm:w-auto h-11 px-5 rounded-control bg-surface/90 backdrop-blur-sm border border-border-hairline text-[14px] font-semibold text-ink hover:bg-surface hover:border-border-hover transition-colors inline-flex items-center justify-center"
+                  className="w-full sm:w-auto h-10 sm:h-11 px-5 rounded-control bg-surface/90 backdrop-blur-sm border border-border-hairline text-[13.5px] sm:text-[14px] font-semibold text-ink hover:bg-surface hover:border-border-hover transition-colors inline-flex items-center justify-center"
                 >
                   Explorer les rôles
                 </a>
@@ -335,7 +346,7 @@ export default function LandingPage() {
             </div>
 
             {/* Widescreen Real-UI Interactive Demo Cinema Stage */}
-            <div className="animate-hero-enter-delay-2 relative w-full max-w-[1060px] mt-10 sm:mt-14">
+            <div className="animate-hero-enter-delay-2 relative w-full max-w-[1060px] mt-8 sm:mt-14">
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute -inset-x-6 -top-6 h-48 rounded-full bg-primary/12 dark:bg-primary/20 blur-3xl -z-10"
@@ -344,55 +355,69 @@ export default function LandingPage() {
             </div>
 
             {/* Architectural Spec Strip */}
-            <dl className="w-full max-w-[1060px] mt-10 grid grid-cols-2 lg:grid-cols-4 border border-border-hairline rounded-card bg-surface/85 backdrop-blur-sm divide-y lg:divide-y-0 lg:divide-x divide-border-hairline">
-              <div className="px-5 py-4">
-                <dt className="text-[11.5px] font-medium text-ink-secondary">Contrôle RBAC</dt>
-                <dd className="text-[16px] font-bold text-ink mt-0.5 tabular-nums">
+            <dl className="w-full max-w-[1060px] mt-7 sm:mt-10 grid grid-cols-2 lg:grid-cols-4 border border-border-hairline rounded-card bg-surface/85 backdrop-blur-sm overflow-hidden">
+              <div className="px-3.5 py-3 sm:px-5 sm:py-4 border-r border-b lg:border-b-0 border-border-hairline">
+                <dt className="text-[11px] sm:text-[11.5px] font-medium text-ink-secondary">
+                  Contrôle RBAC
+                </dt>
+                <dd className="text-[13.5px] sm:text-[16px] font-bold text-ink mt-0.5 tabular-nums">
                   4 rôles serveur
                 </dd>
               </div>
-              <div className="px-5 py-4">
-                <dt className="text-[11.5px] font-medium text-ink-secondary">Authentification</dt>
-                <dd className="text-[16px] font-bold text-ink mt-0.5">scrypt + Google OAuth</dd>
+              <div className="px-3.5 py-3 sm:px-5 sm:py-4 border-b lg:border-b-0 lg:border-r border-border-hairline">
+                <dt className="text-[11px] sm:text-[11.5px] font-medium text-ink-secondary">
+                  Authentification
+                </dt>
+                <dd className="text-[13.5px] sm:text-[16px] font-bold text-ink mt-0.5">
+                  scrypt + Google OAuth
+                </dd>
               </div>
-              <div className="px-5 py-4">
-                <dt className="text-[11.5px] font-medium text-ink-secondary">Invitations</dt>
-                <dd className="text-[16px] font-bold text-ink mt-0.5">Resend · Liens 7 j</dd>
+              <div className="px-3.5 py-3 sm:px-5 sm:py-4 border-r border-border-hairline">
+                <dt className="text-[11px] sm:text-[11.5px] font-medium text-ink-secondary">
+                  Invitations
+                </dt>
+                <dd className="text-[13.5px] sm:text-[16px] font-bold text-ink mt-0.5">
+                  Resend · Liens 7 j
+                </dd>
               </div>
-              <div className="px-5 py-4">
-                <dt className="text-[11.5px] font-medium text-ink-secondary">Persistance</dt>
-                <dd className="text-[16px] font-bold text-ink mt-0.5">Supabase PostgreSQL</dd>
+              <div className="px-3.5 py-3 sm:px-5 sm:py-4">
+                <dt className="text-[11px] sm:text-[11.5px] font-medium text-ink-secondary">
+                  Persistance
+                </dt>
+                <dd className="text-[13.5px] sm:text-[16px] font-bold text-ink mt-0.5">
+                  Supabase PostgreSQL
+                </dd>
               </div>
             </dl>
           </div>
         </section>
 
         {/* SECTION 2 — Asymmetric Architectural Bento */}
-        <section id="produit" className="bg-surface py-16 sm:py-24">
-          <div className="max-w-[1160px] mx-auto px-5 sm:px-8 flex flex-col gap-10">
+        <section id="produit" className="bg-surface py-12 sm:py-24">
+          <div className="max-w-[1160px] mx-auto px-4 sm:px-8 flex flex-col gap-7 sm:gap-10">
             <ScrollReveal className="max-w-[620px] flex flex-col gap-2">
-              <h2 className="text-[28px] sm:text-[36px] leading-[1.14] font-bold tracking-[-0.025em] text-ink">
+              <h2 className="text-[23px] sm:text-[36px] leading-[1.18] sm:leading-[1.14] font-bold tracking-[-0.025em] text-ink">
                 Tout le pilotage d&apos;exploitation, pensé dans le détail.
               </h2>
-              <p className="text-[15px] leading-relaxed text-ink-secondary">
+              <p className="text-[13.5px] sm:text-[15px] leading-relaxed text-ink-secondary">
                 Chaque écran répond à une tâche précise d&apos;administration, sans bruit visuel
                 ni menus superflus.
               </p>
             </ScrollReveal>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
               {/* Bento 1 (Wide 7 cols): Directory & Signed Resend Invitations */}
               <ScrollReveal delayMs={40} className="lg:col-span-7">
-                <article className="h-full bg-background border border-border-hairline rounded-card p-6 sm:p-7 flex flex-col justify-between gap-6 hover:border-border-hover transition-colors">
-                  <div className="flex flex-col gap-3">
-                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
+                <article className="h-full bg-background border border-border-hairline rounded-card p-4 sm:p-7 flex flex-col justify-between gap-5 sm:gap-6 hover:border-border-hover transition-colors">
+                  <div className="flex flex-col gap-2.5 sm:gap-3">
+                    <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12px] sm:text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
                       <Users className="w-3.5 h-3.5" strokeWidth={2} />
                       <span>Annuaire &amp; onboarding</span>
                     </div>
-                    <h3 className="text-[20px] font-bold tracking-[-0.02em] text-ink">
+                    <h3 className="text-[17.5px] sm:text-[20px] font-bold tracking-[-0.02em] text-ink leading-snug">
                       Invitations signées par e-mail et modération instantanée.
                     </h3>
-                    <p className="text-[14px] leading-relaxed text-ink-secondary max-w-[520px]">
+                    <p className="text-[13px] sm:text-[14px] leading-relaxed text-ink-secondary max-w-[520px]">
                       Envoyez un lien d&apos;activation Resend valable 7 jours, approuvez les
                       inscriptions manuelles, changez un rôle ou révoquez toutes les sessions
                       actives d&apos;un compte en un clic.
@@ -492,23 +517,23 @@ export default function LandingPage() {
 
               {/* Bento 2 (5 cols): Real Interactive Calendar & Audit Preview */}
               <ScrollReveal delayMs={120} className="lg:col-span-5">
-                <article className="h-full bg-background border border-border-hairline rounded-card p-6 sm:p-7 flex flex-col justify-between gap-5 hover:border-border-hover transition-colors">
-                  <div className="flex flex-col gap-3">
-                    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
+                <article className="h-full bg-background border border-border-hairline rounded-card p-4 sm:p-7 flex flex-col justify-between gap-4 sm:gap-5 hover:border-border-hover transition-colors">
+                  <div className="flex flex-col gap-2.5 sm:gap-3">
+                    <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12px] sm:text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
                       <Calendar className="w-3.5 h-3.5" strokeWidth={2} />
                       <span>Journal d&apos;activité</span>
                     </div>
-                    <h3 className="text-[20px] font-bold tracking-[-0.02em] text-ink">
+                    <h3 className="text-[17.5px] sm:text-[20px] font-bold tracking-[-0.02em] text-ink leading-snug">
                       Traçabilité par jour, mois et export CSV.
                     </h3>
-                    <p className="text-[14px] leading-relaxed text-ink-secondary">
+                    <p className="text-[13px] sm:text-[14px] leading-relaxed text-ink-secondary">
                       Cliquez sur une date pour filtrer instantanément les blocages, promotions et
                       modifications consignés, paginés 10 par 10.
                     </p>
                   </div>
 
                   {/* Polished Interactive Calendar Widget */}
-                  <div className="bg-surface border border-border-hairline rounded-[14px] p-4 shadow-xs flex flex-col gap-3">
+                  <div className="bg-surface border border-border-hairline rounded-[14px] p-3 sm:p-4 shadow-xs flex flex-col gap-2.5 sm:gap-3">
                     {/* Calendar Header */}
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -613,17 +638,17 @@ export default function LandingPage() {
 
               {/* Bento 3 (Full 12 cols): Concrete Visual Comparison of Isolated Member Portal vs Back-Office */}
               <ScrollReveal delayMs={160} className="lg:col-span-12">
-                <article className="bg-background border border-border-hairline rounded-card p-6 sm:p-8 flex flex-col gap-6 hover:border-border-hover transition-colors">
+                <article className="bg-background border border-border-hairline rounded-card p-4 sm:p-8 flex flex-col gap-5 sm:gap-6 hover:border-border-hover transition-colors">
                   <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
                     <div className="max-w-[580px] flex flex-col gap-2.5">
-                      <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
+                      <div className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 rounded-badge bg-primary-wash text-on-primary-wash text-[12px] sm:text-[12.5px] font-semibold tracking-[-0.01em] w-fit">
                         <Lock className="w-3.5 h-3.5" strokeWidth={2} />
                         <span>Cloisonnement des espaces</span>
                       </div>
-                      <h3 className="text-[22px] sm:text-[24px] font-bold tracking-[-0.02em] text-ink">
+                      <h3 className="text-[18.5px] sm:text-[24px] font-bold tracking-[-0.02em] text-ink leading-snug">
                         Vos clients d&apos;un côté, votre équipe de l&apos;autre.
                       </h3>
-                      <p className="text-[14px] leading-relaxed text-ink-secondary">
+                      <p className="text-[13px] sm:text-[14px] leading-relaxed text-ink-secondary">
                         Une seule page de connexion, mais deux environnements totalement étanches.
                         Un membre inscrit ne peut jamais voir les autres utilisateurs ni accéder aux
                         routes d&apos;administration.
@@ -810,24 +835,24 @@ export default function LandingPage() {
         {/* SECTION 3 — Deep Cobalt Animated Notebook-Grid RBAC Section */}
         <section
           id="roles"
-          className="cobalt-grid-bg text-white py-16 sm:py-24 border-y border-white/10"
+          className="cobalt-grid-bg text-white py-12 sm:py-24 border-y border-white/10"
         >
-          <div className="max-w-[1160px] mx-auto px-5 sm:px-8 flex flex-col gap-10">
-            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="max-w-[1160px] mx-auto px-4 sm:px-8 flex flex-col gap-7 sm:gap-10">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-6">
               <div className="max-w-[600px] flex flex-col gap-2">
-                <span className="font-mono text-[12px] font-semibold uppercase tracking-[0.06em] text-[#A5B8FF]">
+                <span className="font-mono text-[11px] sm:text-[12px] font-semibold uppercase tracking-[0.06em] text-[#A5B8FF]">
                   Contrôle d&apos;accès serveur (RBAC)
                 </span>
-                <h2 className="text-[28px] sm:text-[36px] leading-[1.14] font-bold tracking-[-0.025em] text-white">
+                <h2 className="text-[23px] sm:text-[36px] leading-[1.18] sm:leading-[1.14] font-bold tracking-[-0.025em] text-white">
                   Des permissions réellement appliquées côté API et interface.
                 </h2>
               </div>
 
-              {/* Interactive Role Selector Tabs */}
+              {/* Interactive Role Selector Tabs — balanced 2x2 grid on mobile, inline row on sm+ */}
               <div
                 role="tablist"
                 aria-label="Inspecter les permissions par rôle"
-                className="flex flex-wrap gap-2"
+                className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2"
               >
                 {(Object.keys(RBAC_PREVIEW) as RolePreviewKey[]).map((key) => {
                   const active = activeRole === key;
@@ -838,7 +863,7 @@ export default function LandingPage() {
                       role="tab"
                       aria-selected={active}
                       onClick={() => setActiveRole(key)}
-                      className={`h-10 px-4 rounded-control text-[13px] font-semibold transition-all duration-200 ${
+                      className={`h-9 sm:h-10 px-3 sm:px-4 rounded-control text-[12.5px] sm:text-[13px] font-semibold transition-all duration-200 ${
                         active
                           ? 'bg-white text-[#142561] shadow-[0_6px_20px_rgba(0,0,0,0.22)]'
                           : 'bg-white/10 text-[#DCE6FF] border border-white/15 hover:bg-white/15'
@@ -854,27 +879,29 @@ export default function LandingPage() {
             {/* Translucent Deep-Cobalt Glass Panel */}
             <div
               key={activeRole}
-              className="animate-scene-in bg-[#0B1742]/75 backdrop-blur-md border border-white/15 rounded-[16px] p-5 sm:p-7 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.45)] grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
+              className="animate-scene-in bg-[#0B1742]/75 backdrop-blur-md border border-white/15 rounded-[16px] p-4 sm:p-7 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.45)] grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start"
             >
-              <div className="lg:col-span-5 flex flex-col gap-3">
+              <div className="lg:col-span-5 flex flex-col gap-2.5 sm:gap-3">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-2 px-3 py-1 rounded-badge bg-white/10 border border-white/15 text-[#C7D4FA] font-mono text-[12px] font-semibold">
+                  <span className="inline-flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 rounded-badge bg-white/10 border border-white/15 text-[#C7D4FA] font-mono text-[11px] sm:text-[12px] font-semibold">
                     <UserCheck className="w-3.5 h-3.5 text-[#7DA2FF]" />
                     <span>{roleData.destination}</span>
                   </span>
-                  <span className="px-2.5 py-1 rounded-badge bg-white/[0.07] border border-white/10 text-[#A5B8FF] font-mono text-[11.5px] font-semibold tabular-nums">
+                  <span className="px-2.5 py-1 rounded-badge bg-white/[0.07] border border-white/10 text-[#A5B8FF] font-mono text-[11px] sm:text-[11.5px] font-semibold tabular-nums">
                     {activePermsCount}/6 droits
                   </span>
                 </div>
 
-                <h3 className="text-[22px] font-bold tracking-[-0.02em] text-white">
+                <h3 className="text-[19px] sm:text-[22px] font-bold tracking-[-0.02em] text-white">
                   Rôle {roleData.label}
                 </h3>
-                <p className="text-[14px] leading-relaxed text-[#C7D4FA]">{roleData.summary}</p>
-                <div className="pt-2">
+                <p className="text-[13px] sm:text-[14px] leading-relaxed text-[#C7D4FA]">
+                  {roleData.summary}
+                </p>
+                <div className="pt-1 sm:pt-2">
                   <Link
                     href={primaryHref}
-                    className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-white hover:text-[#C7D4FA] underline underline-offset-4 transition-colors"
+                    className="inline-flex items-center gap-1.5 text-[13px] sm:text-[13.5px] font-semibold text-white hover:text-[#C7D4FA] underline underline-offset-4 transition-colors"
                   >
                     <span>Tester votre accès maintenant</span>
                     <ArrowRight className="w-4 h-4" />
@@ -882,17 +909,17 @@ export default function LandingPage() {
                 </div>
               </div>
 
-              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-2.5">
                 {Object.entries(roleData.perms).map(([label, allowed]) => (
                   <div
                     key={label}
-                    className={`px-3.5 py-3 rounded-[10px] border flex items-center justify-between gap-3 transition-colors duration-200 ${
+                    className={`px-3 py-2.5 sm:px-3.5 sm:py-3 rounded-[10px] border flex items-center justify-between gap-3 transition-colors duration-200 ${
                       allowed
                         ? 'bg-white/[0.08] border-white/15 text-white'
                         : 'bg-white/[0.03] border-white/[0.08] text-[#9FB0E0]'
                     }`}
                   >
-                    <span className="text-[13px] font-semibold">{label}</span>
+                    <span className="text-[12.5px] sm:text-[13px] font-semibold">{label}</span>
                     {allowed ? (
                       <span className="w-6 h-6 rounded-full bg-emerald-400/20 border border-emerald-400/35 text-emerald-300 flex items-center justify-center shrink-0">
                         <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
@@ -910,13 +937,13 @@ export default function LandingPage() {
         </section>
 
         {/* SECTION 4 — Architectural Engineering Specification Ledger with Choreographed Scroll Reveal */}
-        <section id="securite" className="notebook-grid-bg py-16 sm:py-24">
-          <div className="max-w-[1160px] mx-auto px-5 sm:px-8 flex flex-col gap-10">
+        <section id="securite" className="notebook-grid-bg py-12 sm:py-24">
+          <div className="max-w-[1160px] mx-auto px-4 sm:px-8 flex flex-col gap-7 sm:gap-10">
             <ScrollReveal className="max-w-[640px] flex flex-col gap-2">
-              <h2 className="text-[28px] sm:text-[36px] leading-[1.14] font-bold tracking-[-0.025em] text-ink">
+              <h2 className="text-[23px] sm:text-[36px] leading-[1.18] sm:leading-[1.14] font-bold tracking-[-0.025em] text-ink">
                 Construit pour résister aux conditions réelles de production.
               </h2>
-              <p className="text-[15px] leading-relaxed text-ink-secondary">
+              <p className="text-[13.5px] sm:text-[15px] leading-relaxed text-ink-secondary">
                 Sécurité vérifiée côté serveur sur chaque route API, de l&apos;authentification
                 jusqu&apos;à la base PostgreSQL.
               </p>
@@ -937,17 +964,19 @@ export default function LandingPage() {
                   <div key={item.index} className={cellBorders}>
                     <ScrollReveal
                       delayMs={idx * 110}
-                      className="h-full p-6 sm:p-7 flex items-start gap-4 hover:bg-surface-subtle/60 transition-colors"
+                      className="h-full p-4 sm:p-7 flex items-start gap-3 sm:gap-4 hover:bg-surface-subtle/60 transition-colors"
                     >
-                      <span className="font-mono text-[12px] font-bold text-primary bg-primary-wash px-2 py-1 rounded-badge shrink-0">
+                      <span className="font-mono text-[11px] sm:text-[12px] font-bold text-primary bg-primary-wash px-2 py-0.5 sm:py-1 rounded-badge shrink-0">
                         {item.index}
                       </span>
-                      <div className="flex flex-col gap-1.5">
+                      <div className="flex flex-col gap-1 sm:gap-1.5">
                         <div className="flex items-center gap-2">
                           <Icon className="w-4 h-4 text-primary shrink-0" strokeWidth={1.9} />
-                          <h3 className="text-[16px] font-bold text-ink">{item.title}</h3>
+                          <h3 className="text-[14.5px] sm:text-[16px] font-bold text-ink">
+                            {item.title}
+                          </h3>
                         </div>
-                        <p className="text-[13.5px] leading-relaxed text-ink-secondary">
+                        <p className="text-[12.5px] sm:text-[13.5px] leading-relaxed text-ink-secondary">
                           {item.content}
                         </p>
                       </div>
@@ -958,13 +987,13 @@ export default function LandingPage() {
             </div>
 
             {/* Closing CTA Card */}
-            <ScrollReveal delayMs={140} className="mt-4">
-              <div className="cobalt-grid-bg text-white rounded-[16px] p-7 sm:p-10 border border-white/15 shadow-[0_24px_60px_-24px_rgba(15,23,42,0.45)] flex flex-col md:flex-row md:items-center justify-between gap-6">
+            <ScrollReveal delayMs={140} className="mt-2 sm:mt-4">
+              <div className="cobalt-grid-bg text-white rounded-[16px] p-5 sm:p-10 border border-white/15 shadow-[0_24px_60px_-24px_rgba(15,23,42,0.45)] flex flex-col md:flex-row md:items-center justify-between gap-5 sm:gap-6">
                 <div className="max-w-[560px] flex flex-col gap-2">
-                  <h2 className="text-[24px] sm:text-[30px] leading-tight font-bold tracking-[-0.025em] text-white">
+                  <h2 className="text-[21px] sm:text-[30px] leading-tight font-bold tracking-[-0.025em] text-white">
                     Prêt à explorer PulseAdmin en conditions réelles ?
                   </h2>
-                  <p className="text-[14.5px] text-[#C7D4FA] leading-relaxed">
+                  <p className="text-[13.5px] sm:text-[14.5px] text-[#C7D4FA] leading-relaxed">
                     Créez un compte membre en quelques secondes ou connectez-vous avec votre accès
                     administrateur.
                   </p>
@@ -972,7 +1001,7 @@ export default function LandingPage() {
 
                 <Link
                   href={primaryHref}
-                  className="h-11 px-6 rounded-control bg-white text-[#142561] text-[14px] font-semibold hover:bg-[#EEF2FF] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.22)]"
+                  className="w-full sm:w-auto h-10 sm:h-11 px-5 sm:px-6 rounded-control bg-white text-[#142561] text-[13.5px] sm:text-[14px] font-semibold hover:bg-[#EEF2FF] active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 shrink-0 shadow-[0_8px_20px_rgba(0,0,0,0.22)]"
                 >
                   <span>{primaryLabel}</span>
                   <ArrowRight className="w-4 h-4" strokeWidth={2} />
