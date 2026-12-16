@@ -240,7 +240,7 @@ export default function JournalPage() {
         </div>
 
         {/* Sleek Horizontal Tab Bar with Counters */}
-        <div className="flex items-center gap-1 p-1 rounded-control bg-[#EFECE4]/70 overflow-x-auto no-scrollbar w-fit max-w-full">
+        <div className="flex items-center gap-1 p-1 rounded-control bg-surface-muted/80 border border-border-hairline overflow-x-auto no-scrollbar w-fit max-w-full">
           {FILTER_TABS.map((tab) => {
             const active = activeTab === tab;
             const count = tabCounts[tab] || 0;
@@ -419,7 +419,7 @@ export default function JournalPage() {
 
                             {/* Expanded Human-Readable Metadata Strip — Aligned FLUSH with Actor Name */}
                             {isExpanded && (
-                              <div className="sm:ml-[46px] rounded-[10px] bg-[#F9F8F4] border border-border-hairline grid grid-cols-1 md:grid-cols-[1.15fr_1.15fr_1.2fr] divide-y md:divide-y-0 md:divide-x divide-border-hairline overflow-hidden">
+                              <div className="sm:ml-[46px] rounded-[10px] bg-surface-subtle border border-border-hairline grid grid-cols-1 md:grid-cols-[1.15fr_1.15fr_1.2fr] divide-y md:divide-y-0 md:divide-x divide-border-hairline overflow-hidden">
                                 <div className="px-3.5 py-3 flex flex-col gap-1.5">
                                   <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-ink-muted">
                                     Changement

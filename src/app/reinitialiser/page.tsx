@@ -89,12 +89,12 @@ function ResetContent() {
         {loading ? (
           <div className="flex flex-col gap-4 py-2" aria-busy="true" aria-label="Vérification du lien sécurisé">
             <div className="flex flex-col gap-2">
-              <div className="h-6 w-44 animate-pulse rounded-control bg-[#E9E6DE]" />
-              <div className="h-4 w-3/4 animate-pulse rounded-control bg-[#E9E6DE]" />
+              <div className="h-6 w-44 animate-pulse rounded-control bg-surface-muted" />
+              <div className="h-4 w-3/4 animate-pulse rounded-control bg-surface-muted" />
             </div>
-            <div className="h-10 w-full animate-pulse rounded-control bg-[#E9E6DE]" />
-            <div className="h-10 w-full animate-pulse rounded-control bg-[#E9E6DE]" />
-            <div className="h-10 w-full animate-pulse rounded-control bg-[#E9E6DE]" />
+            <div className="h-10 w-full animate-pulse rounded-control bg-surface-muted" />
+            <div className="h-10 w-full animate-pulse rounded-control bg-surface-muted" />
+            <div className="h-10 w-full animate-pulse rounded-control bg-surface-muted" />
           </div>
         ) : done ? (
           <div className="flex flex-col items-center text-center gap-3 py-2">

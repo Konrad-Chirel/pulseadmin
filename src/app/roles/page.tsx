@@ -150,7 +150,7 @@ export default function RolesPage() {
               }}
               className={`text-left p-3 sm:p-4 rounded-xl transition-all flex flex-col justify-between gap-2.5 sm:gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 isSelected
-                  ? 'border-2 border-primary bg-[#F6F8FF] shadow-card'
+                  ? 'border-2 border-primary bg-primary-wash/50 dark:bg-primary-wash/40 shadow-card'
                   : 'border border-border-hairline bg-surface hover:border-border-hover shadow-card'
               }`}
             >

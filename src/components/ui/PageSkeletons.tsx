@@ -313,7 +313,7 @@ export function DashboardShellSkeleton({ pathname = '/' }: { pathname?: string }
                         <div
                           aria-hidden="true"
                           style={{ height: `${pct}%` }}
-                          className="w-full animate-pulse rounded-t-[8px] bg-[#E9E6DE]"
+                          className="w-full animate-pulse rounded-t-[8px] bg-surface-muted"
                         />
                         <Bone className="h-2.5 w-8" />
                       </div>

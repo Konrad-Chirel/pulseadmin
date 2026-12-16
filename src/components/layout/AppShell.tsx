@@ -511,7 +511,7 @@ export function AppShell({
                       {activeAlerts.map((al) => (
                         <div
                           key={al.id}
-                          className="p-3.5 bg-[#FFFDF7] flex items-start gap-3"
+                          className="p-3.5 bg-warning-container/45 dark:bg-warning-container/30 flex items-start gap-3"
                         >
                           <span className="w-8 h-8 rounded-full bg-warning-container text-on-warning-container flex items-center justify-center shrink-0 mt-0.5">
                             <ShieldAlert className="w-4 h-4" strokeWidth={1.75} />

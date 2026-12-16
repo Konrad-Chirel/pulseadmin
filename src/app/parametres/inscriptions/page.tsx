@@ -170,7 +170,7 @@ export default function ParametresInscriptionsPage() {
                 onClick={() => setAccessMode(m.id)}
                 className={`text-left p-4 rounded-xl flex flex-col gap-3 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                   selected
-                    ? 'border-2 border-primary bg-[#F6F8FF]'
+                    ? 'border-2 border-primary bg-primary-wash/50 dark:bg-primary-wash/40'
                     : 'border border-border-hairline bg-surface hover:border-border-hover'
                 }`}
               >
