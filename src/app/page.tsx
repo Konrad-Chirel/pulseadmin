@@ -399,47 +399,91 @@ export default function LandingPage() {
                     </p>
                   </div>
 
-                  {/* Miniature Pipeline Visual */}
-                  <div className="bg-surface border border-border-hairline rounded-[12px] p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="flex items-center gap-2.5 p-3 rounded-[9px] bg-surface-subtle border border-border-hairline">
-                      <span className="w-8 h-8 rounded-badge bg-primary-wash text-on-primary-wash flex items-center justify-center shrink-0">
-                        <Mail className="w-4 h-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-semibold text-ink truncate">
-                          1. Invitation
-                        </p>
-                        <p className="text-[11px] text-ink-secondary truncate">
-                          E-mail signé 7 j
-                        </p>
+                  {/* Concrete Live Directory + Onboarding Pipeline Visual (fills card naturally, zero blank void) */}
+                  <div className="flex flex-col gap-3">
+                    {/* Miniature Moderation & Pending Approval Preview */}
+                    <div className="bg-surface border border-border-hairline rounded-[12px] overflow-hidden divide-y divide-border-hairline">
+                      <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-7 h-7 rounded-full bg-warning-container text-on-warning-container text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                            AD
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[12.5px] font-semibold text-ink truncate">
+                              Awa Diallo
+                            </p>
+                            <p className="text-[11px] text-ink-secondary truncate">
+                              awa.diallo@campus.fr · Inscription manuelle
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-[7px] bg-primary text-on-primary text-[11px] font-semibold shrink-0">
+                          Approuver
+                        </span>
+                      </div>
+
+                      <div className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-7 h-7 rounded-full bg-primary-wash text-on-primary-wash text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                            LM
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-[12.5px] font-semibold text-ink truncate">
+                              Lucas Martin
+                            </p>
+                            <p className="text-[11px] text-ink-secondary truncate">
+                              lucas.martin@studio-m.fr · Invitation envoyée
+                            </p>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-badge bg-primary-wash text-on-primary-wash text-[11px] font-semibold shrink-0">
+                          Lien 7 j
+                        </span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5 p-3 rounded-[9px] bg-surface-subtle border border-border-hairline">
-                      <span className="w-8 h-8 rounded-badge bg-primary-wash text-on-primary-wash flex items-center justify-center shrink-0">
-                        <KeyRound className="w-4 h-4" />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-semibold text-ink truncate">
-                          2. Activation
-                        </p>
-                        <p className="text-[11px] text-ink-secondary truncate">
-                          Lien unique · scrypt
-                        </p>
+                    {/* 3-Step Activation Pipeline */}
+                    <div className="bg-surface border border-border-hairline rounded-[12px] p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="flex items-center gap-2.5 p-2.5 rounded-[9px] bg-surface-subtle border border-border-hairline">
+                        <span className="w-8 h-8 rounded-badge bg-primary-wash text-on-primary-wash flex items-center justify-center shrink-0">
+                          <Mail className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[12.5px] font-semibold text-ink truncate">
+                            1. Invitation
+                          </p>
+                          <p className="text-[11px] text-ink-secondary truncate">
+                            E-mail signé 7 j
+                          </p>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2.5 p-3 rounded-[9px] bg-success-container/60 border border-success/25">
-                      <span className="w-8 h-8 rounded-badge bg-success-container text-on-success-container flex items-center justify-center shrink-0">
-                        <Check className="w-4 h-4" strokeWidth={2.4} />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-semibold text-ink truncate">
-                          3. Compte actif
-                        </p>
-                        <p className="text-[11px] text-on-success-container truncate">
-                          Session sécurisée
-                        </p>
+                      <div className="flex items-center gap-2.5 p-2.5 rounded-[9px] bg-surface-subtle border border-border-hairline">
+                        <span className="w-8 h-8 rounded-badge bg-primary-wash text-on-primary-wash flex items-center justify-center shrink-0">
+                          <KeyRound className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[12.5px] font-semibold text-ink truncate">
+                            2. Activation
+                          </p>
+                          <p className="text-[11px] text-ink-secondary truncate">
+                            Lien unique · scrypt
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 p-2.5 rounded-[9px] bg-success-container/60 border border-success/25">
+                        <span className="w-8 h-8 rounded-badge bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+                          <Check className="w-4 h-4" strokeWidth={2.4} />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-[12.5px] font-semibold text-ink truncate">
+                            3. Compte actif
+                          </p>
+                          <p className="text-[11px] text-on-success-container truncate">
+                            Session sécurisée
+                          </p>
+                        </div>
                       </div>
                     </div>
                   </div>
