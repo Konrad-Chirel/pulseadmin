@@ -6,7 +6,7 @@ function Bone({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`animate-pulse rounded-control bg-[#E9E6DE] ${className}`}
+      className={`animate-pulse rounded-control bg-surface-muted ${className}`}
     />
   );
 }

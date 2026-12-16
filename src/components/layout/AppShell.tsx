@@ -30,6 +30,7 @@ import { formatFrNumber } from '@/components/ui/Badges';
 import { InviteUserModal } from '@/components/modals/InviteUserModal';
 import { CommandPalette } from '@/components/modals/CommandPalette';
 import { DashboardShellSkeleton } from '@/components/ui/PageSkeletons';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 interface AppShellProps {
   breadcrumbs: string[];
@@ -414,6 +415,8 @@ export function AppShell({
             >
               <Search className="w-[18px] h-[18px]" strokeWidth={1.6} />
             </button>
+
+            <ThemeToggle />
 
             <div className="relative">
               <button

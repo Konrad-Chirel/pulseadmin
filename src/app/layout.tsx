@@ -73,8 +73,17 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const themeInitScript = `(function(){try{var t=localStorage.getItem('pulseadmin_theme');var d=t==='dark'||(!t&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
+
   return (
-    <html lang="fr" className={`${plusJakarta.variable} ${ibmPlexMono.variable}`}>
+    <html
+      lang="fr"
+      suppressHydrationWarning
+      className={`${plusJakarta.variable} ${ibmPlexMono.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className="bg-background text-ink font-sans antialiased selection:bg-primary-wash selection:text-on-primary-wash">
         <PulseAdminProvider>
           {children}

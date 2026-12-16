@@ -2,23 +2,96 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --color-background: 246 245 241;
+  --color-surface: 255 255 255;
+  --color-surface-subtle: 250 250 247;
+  --color-surface-muted: 241 239 233;
+  --color-border-hairline: 231 229 222;
+  --color-border-strong: 217 214 204;
+  --color-border-hover: 185 181 168;
+  --color-border-danger: 233 184 177;
+  --color-gridline: 239 237 230;
+  --color-primary: 37 71 208;
+  --color-on-primary: 255 255 255;
+  --color-primary-hover: 30 58 138;
+  --color-primary-pressed: 24 47 112;
+  --color-primary-light: 157 176 238;
+  --color-primary-wash: 234 239 252;
+  --color-on-primary-wash: 30 58 138;
+  --color-accent-tangerine: 232 100 58;
+  --color-success: 31 122 85;
+  --color-success-container: 230 243 236;
+  --color-on-success-container: 31 122 85;
+  --color-warning: 166 105 12;
+  --color-warning-container: 251 241 221;
+  --color-on-warning-container: 155 98 11;
+  --color-danger: 180 54 42;
+  --color-danger-container: 251 233 230;
+  --color-on-danger-container: 180 54 42;
+  --color-ink: 20 22 28;
+  --color-ink-secondary: 85 91 102;
+  --color-ink-muted: 138 143 152;
+  --shadow-card: 0 1px 2px rgba(20, 22, 28, 0.04);
+  --shadow-elevated: 0 12px 32px rgba(20, 22, 28, 0.12);
+  --ease-out-ui: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-ui: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+html.dark {
+  color-scheme: dark;
+  --color-background: 11 15 23;
+  --color-surface: 17 24 39;
+  --color-surface-subtle: 22 31 48;
+  --color-surface-muted: 30 41 59;
+  --color-border-hairline: 35 47 70;
+  --color-border-strong: 51 65 85;
+  --color-border-hover: 71 85 105;
+  --color-border-danger: 127 29 29;
+  --color-gridline: 30 41 59;
+  --color-primary: 79 116 255;
+  --color-on-primary: 255 255 255;
+  --color-primary-hover: 59 95 239;
+  --color-primary-pressed: 43 76 217;
+  --color-primary-light: 129 156 255;
+  --color-primary-wash: 23 37 84;
+  --color-on-primary-wash: 191 219 254;
+  --color-accent-tangerine: 251 146 60;
+  --color-success: 52 211 153;
+  --color-success-container: 14 46 36;
+  --color-on-success-container: 110 231 183;
+  --color-warning: 251 191 36;
+  --color-warning-container: 51 37 11;
+  --color-on-warning-container: 252 211 77;
+  --color-danger: 248 113 113;
+  --color-danger-container: 54 21 24;
+  --color-on-danger-container: 252 165 165;
+  --color-ink: 241 245 249;
+  --color-ink-secondary: 148 163 184;
+  --color-ink-muted: 100 116 139;
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-elevated: 0 18px 44px rgba(0, 0, 0, 0.52);
+}
+
 @layer base {
   html {
-    background-color: #F6F5F1;
-    color: #14161C;
+    background-color: rgb(var(--color-background));
+    color: rgb(var(--color-ink));
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
     overscroll-behavior: none;
+    scroll-behavior: smooth;
   }
 
   body {
-    background-color: #F6F5F1;
-    color: #14161C;
+    background-color: rgb(var(--color-background));
+    color: rgb(var(--color-ink));
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     overscroll-behavior: none;
     overflow-x: hidden;
+    transition: background-color 200ms ease, color 200ms ease;
   }
 
   button,
@@ -51,11 +124,21 @@
 }
 
 .cobalt-grid-bg {
-  background-color: #1E3A8A;
+  background-color: #1A3380;
   background-image:
+    radial-gradient(circle at 86% 12%, rgba(79, 116, 255, 0.28), transparent 44%),
     linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-  background-size: 40px 40px;
+  background-size: auto, 40px 40px, 40px 40px;
+}
+
+html.dark .cobalt-grid-bg {
+  background-color: #0D183D;
+  background-image:
+    radial-gradient(circle at 86% 12%, rgba(79, 116, 255, 0.24), transparent 46%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: auto, 40px 40px, 40px 40px;
 }
 
 /* Subtle scrollbar for tables & horizontal KPI row */
@@ -67,11 +150,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #D9D6CC;
+  background: rgb(var(--color-border-strong));
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #B9B5A8;
+  background: rgb(var(--color-border-hover));
 }
 
 @keyframes toastSlideIn {
@@ -85,8 +168,77 @@
   }
 }
 
+@keyframes heroEnterUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes clickRipple {
+  0% {
+    opacity: 0.75;
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.2);
+  }
+}
+
+@keyframes sceneFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .animate-toast-in {
-  animation: toastSlideIn 200ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: toastSlideIn 200ms var(--ease-out-ui) forwards;
+}
+
+.animate-hero-enter {
+  animation: heroEnterUp 480ms var(--ease-out-ui) both;
+}
+
+.animate-hero-enter-delay-1 {
+  animation: heroEnterUp 520ms var(--ease-out-ui) 80ms both;
+}
+
+.animate-hero-enter-delay-2 {
+  animation: heroEnterUp 560ms var(--ease-out-ui) 160ms both;
+}
+
+.animate-scene-in {
+  animation: sceneFadeIn 260ms var(--ease-out-ui) both;
+}
+
+.animate-click-ripple {
+  animation: clickRipple 450ms var(--ease-out-ui) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-hero-enter,
+  .animate-hero-enter-delay-1,
+  .animate-hero-enter-delay-2,
+  .animate-scene-in,
+  .animate-click-ripple,
+  .animate-toast-in {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 .no-scrollbar {
@@ -96,4 +248,3 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
-

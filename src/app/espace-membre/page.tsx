@@ -18,6 +18,7 @@ import {
 import { usePulseAdmin } from '@/context/PulseAdminContext';
 import { openCookieSettings } from '@/components/layout/CookieConsent';
 import { MemberSpaceSkeleton } from '@/components/ui/PageSkeletons';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export default function EspaceMembrePage() {
   const router = useRouter();
@@ -108,6 +109,7 @@ export default function EspaceMembrePage() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <ThemeToggle />
             {hasBackofficeAccess && (
               <Link
                 href="/dashboard"
