@@ -25,7 +25,7 @@ export function ConfirmSuspendModal({ user, onClose, onConfirm }: ConfirmSuspend
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-ink/35"
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/40 dark:bg-black/65 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-modal-title"

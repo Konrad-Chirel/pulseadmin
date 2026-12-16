@@ -84,7 +84,7 @@ export function UserProfileDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-ink/25"
+      className="fixed inset-0 z-50 flex justify-end bg-black/35 dark:bg-black/60 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-user-name"

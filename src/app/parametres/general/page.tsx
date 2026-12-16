@@ -369,7 +369,7 @@ export default function ParametresGeneralPage() {
       {/* Confirmation Modal for Danger Zone */}
       {confirmAction && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/35"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 dark:bg-black/65 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
           onClick={() => setConfirmAction(null)}

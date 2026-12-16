@@ -440,7 +440,7 @@ export function AppShell({
               {notifOpen && (
                 <>
                   <div
-                    className="fixed inset-0 z-40 bg-ink/15 sm:bg-transparent"
+                    className="fixed inset-0 z-40 bg-black/25 dark:bg-black/50 sm:bg-transparent dark:sm:bg-transparent"
                     onClick={() => setNotifOpen(false)}
                     aria-hidden="true"
                   />
@@ -801,7 +801,7 @@ export function AppShell({
             <div
               key={t.id}
               role="status"
-              className="pointer-events-auto animate-toast-in w-fit max-w-full bg-ink text-white border border-white/10 rounded-2xl sm:rounded-full pl-2.5 pr-3 py-2 shadow-[0_14px_36px_rgba(20,22,28,0.24)] flex items-center gap-2.5 sm:gap-3"
+              className="pointer-events-auto animate-toast-in w-fit max-w-full bg-[#14161C] dark:bg-[#1B2438] text-white border border-white/15 rounded-2xl sm:rounded-full pl-2.5 pr-3 py-2 shadow-[0_14px_36px_rgba(0,0,0,0.42)] flex items-center gap-2.5 sm:gap-3"
             >
               <span
                 className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${

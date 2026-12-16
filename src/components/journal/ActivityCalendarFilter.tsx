@@ -332,7 +332,7 @@ export function ActivityCalendarFilter({
       {/* Popover Calendar (centered modal sheet on mobile, anchored dropdown on desktop) */}
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-ink/35 sm:bg-transparent sm:block sm:p-0 sm:static"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/40 dark:bg-black/65 sm:bg-transparent dark:sm:bg-transparent sm:block sm:p-0 sm:static"
           onClick={() => setOpen(false)}
         >
           {/* Desktop click-outside backdrop */}

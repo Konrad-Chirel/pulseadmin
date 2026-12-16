@@ -65,7 +65,7 @@ export function CommandPalette() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[6vh] sm:pt-[12vh] p-3 sm:p-4 bg-ink/30"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[6vh] sm:pt-[12vh] p-3 sm:p-4 bg-black/40 dark:bg-black/65 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label="Recherche rapide"

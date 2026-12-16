@@ -77,7 +77,7 @@ export function InviteUserModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/30"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 dark:bg-black/65 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="invite-modal-title"
