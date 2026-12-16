@@ -202,7 +202,7 @@ export async function GET(request: NextRequest) {
       );
 
       const res = NextResponse.redirect(
-        new URL(canEnterBackoffice ? '/' : '/espace-membre', origin)
+        new URL(canEnterBackoffice ? '/dashboard' : '/espace-membre', origin)
       );
       clearStateCookie(res);
       setSessionCookie(
@@ -317,7 +317,7 @@ export async function GET(request: NextRequest) {
       sv: 0,
     };
     const res = NextResponse.redirect(
-      new URL(canEnterBackoffice ? '/' : '/espace-membre', origin)
+      new URL(canEnterBackoffice ? '/dashboard' : '/espace-membre', origin)
     );
     clearStateCookie(res);
     setSessionCookie(

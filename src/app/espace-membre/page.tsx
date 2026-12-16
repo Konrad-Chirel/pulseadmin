@@ -110,7 +110,7 @@ export default function EspaceMembrePage() {
           <div className="flex items-center gap-2.5">
             {hasBackofficeAccess && (
               <Link
-                href="/"
+                href="/dashboard"
                 className="h-9 px-3.5 rounded-control bg-primary text-on-primary text-[13px] font-semibold hover:bg-primary-hover transition-colors inline-flex items-center gap-1.5"
               >
                 <span>Back-office</span>

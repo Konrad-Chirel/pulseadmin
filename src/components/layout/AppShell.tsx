@@ -118,7 +118,7 @@ export function AppShell({
   };
 
   const canInvite = isSuperAdmin || permissions.toggle_user_status;
-  const showMobileFab = canInvite && (pathname === '/' || pathname === '/utilisateurs');
+  const showMobileFab = canInvite && (pathname === '/dashboard' || pathname === '/utilisateurs');
   const isReadOnlySection =
     (isSettingsPath && !isSuperAdmin && !permissions.edit_settings) ||
     (pathname === '/roles' && !isSuperAdmin);
@@ -135,7 +135,7 @@ export function AppShell({
           {/* Brand Logo */}
           <div className="flex items-center justify-center lg:justify-between">
             <Link
-              href="/"
+              href="/dashboard"
               className="flex items-center gap-3 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
             >
               <span className="w-8 h-8 rounded-badge bg-primary flex items-center justify-center shrink-0">
@@ -168,11 +168,11 @@ export function AppShell({
               </span>
 
               <Link
-                href="/"
+                href="/dashboard"
                 title="Vue d'ensemble"
-                aria-current={pathname === '/' ? 'page' : undefined}
+                aria-current={pathname === '/dashboard' ? 'page' : undefined}
                 className={`flex items-center justify-between md:justify-center lg:justify-between px-3 py-2 min-h-[44px] md:min-h-[40px] rounded-control transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
-                  pathname === '/'
+                  pathname === '/dashboard'
                     ? 'bg-primary-wash text-on-primary-wash font-semibold'
                     : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink font-medium'
                 }`}
@@ -339,7 +339,7 @@ export function AppShell({
           {/* Left: Compact Brand Icon (mobile) + Breadcrumb */}
           <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
             <Link
-              href="/"
+              href="/dashboard"
               aria-label="PulseAdmin — Accueil"
               className="md:hidden w-7 h-7 rounded-badge bg-primary flex items-center justify-center shrink-0"
             >
@@ -750,7 +750,7 @@ export function AppShell({
         className="md:hidden fixed bottom-0 inset-x-0 z-20 min-h-[64px] pb-[env(safe-area-inset-bottom)] bg-surface border-t border-border-hairline grid grid-cols-5 px-1"
       >
         {[
-          { label: 'Accueil', href: '/', icon: LayoutDashboard, active: pathname === '/' },
+          { label: 'Accueil', href: '/dashboard', icon: LayoutDashboard, active: pathname === '/dashboard' },
           {
             label: 'Comptes',
             href: '/utilisateurs',

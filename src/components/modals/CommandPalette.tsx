@@ -17,7 +17,7 @@ import { usePulseAdmin } from '@/context/PulseAdminContext';
 import { StatusBadge } from '@/components/ui/Badges';
 
 const QUICK_ROUTES = [
-  { label: "Vue d'ensemble", href: '/', icon: LayoutDashboard },
+  { label: "Vue d'ensemble", href: '/dashboard', icon: LayoutDashboard },
   { label: 'Utilisateurs', href: '/utilisateurs', icon: Users },
   { label: "Journal d'activité", href: '/journal', icon: Activity },
   { label: 'Rôles & permissions', href: '/roles', icon: ShieldCheck },

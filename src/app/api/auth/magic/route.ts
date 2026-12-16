@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
     await saveStoreState(state);
 
     const res = NextResponse.redirect(
-      new URL(hasBackofficeAccess ? '/' : '/espace-membre', origin)
+      new URL(hasBackofficeAccess ? '/dashboard' : '/espace-membre', origin)
     );
     setSessionCookie(res, sessionData, true, state.settings.security.sessionTimeoutHours);
     return res;

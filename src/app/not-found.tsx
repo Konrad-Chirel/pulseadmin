@@ -194,7 +194,7 @@ export default function NotFoundPage() {
 
           <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <Link
-              href="/"
+              href="/dashboard"
               className="h-10 px-4 rounded-control bg-primary text-on-primary text-[13.5px] font-semibold hover:bg-primary-hover active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2"
             >
               <Home className="w-4 h-4" />

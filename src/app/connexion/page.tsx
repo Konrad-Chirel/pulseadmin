@@ -160,7 +160,7 @@ function ConnexionContent() {
         setConfirmPassword('');
         return;
       }
-      router.push(res.hasBackofficeAccess ? '/' : '/espace-membre');
+      router.push(res.hasBackofficeAccess ? '/dashboard' : '/espace-membre');
       return;
     }
 
@@ -176,7 +176,7 @@ function ConnexionContent() {
       setError(res.error || 'Identifiants invalides.');
       return;
     }
-    router.push(res.hasBackofficeAccess ? '/' : '/espace-membre');
+    router.push(res.hasBackofficeAccess ? '/dashboard' : '/espace-membre');
   };
 
   const handleGoogle = () => {

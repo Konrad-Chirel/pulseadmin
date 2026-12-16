@@ -9,7 +9,8 @@ Back-office d'administration complet conçu pour les fondateurs de produits digi
 ## Fonctionnalités
 - **Authentification & Inscription (`/connexion`)** : inscription classique, connexion avec mots de passe hachés (`scrypt`), **Google OAuth 2.0**, lien magique, mot de passe oublié et protection anti-spam honeypot + anti brute-force.
 - **Contrôle d'accès RBAC & Espace membre (`/espace-membre`)** : permissions appliquées côté API et UI (`Super admin`, `Admin`, `Support`, `Utilisateur`). Tout nouvel inscrit dispose d'un espace membre isolé sans accès au back-office.
-- **Vue d'ensemble (`/`)** : KPIs dynamiques (`7j` / `30j` / `90j`), graphique double axe interactif (`Revenus (€)` + `Inscriptions`), aperçu du journal d'activité et utilisateurs récents.
+- **Landing page interactive (`/`)** : présentation produit avec mini back-office interactif (filtres `7j/30j/90j`, cadenas de modération en direct, explorateur RBAC par rôle) et redirection vers `/connexion` ou `/dashboard`.
+- **Vue d'ensemble (`/dashboard`)** : KPIs dynamiques (`7j` / `30j` / `90j`), graphique double axe interactif (`Revenus (€)` + `Inscriptions`), aperçu du journal d'activité et utilisateurs récents.
 - **Utilisateurs (`/utilisateurs`)** : recherche, filtres (`Statut`, `Rôle`, `Plan`), tri multi-colonnes (`↑↓`), actions groupées, blocage/déblocage en 1 clic, tiroir complet (approbation, changement de rôle/forfait, e-mail réel Resend, réinitialisation) et export CSV protégé contre l'injection de formules.
 - **Invitations & réinitialisation réelles (`/invitation`, `/reinitialiser`)** : liens signés HMAC-SHA256 à usage unique (`pulse_private.used_tokens`) envoyés par e-mail via **Resend**.
 - **Journal d'activité (`/journal`)** : chronologie groupée par jour, pagination 10 éléments/page, **calendrier interactif** (jour, plage de dates, mois), alertes sécurité et export CSV.
