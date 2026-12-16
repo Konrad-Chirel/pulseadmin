@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, Wand2 } from 'lucide-react';
 import { usePulseAdmin } from '@/context/PulseAdminContext';
 import { openCookieSettings } from '@/components/layout/CookieConsent';
 import { AuthCardSkeleton } from '@/components/ui/PageSkeletons';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   google_disabled: 'La connexion Google OAuth est désactivée dans les paramètres de la plateforme.',
@@ -273,8 +274,18 @@ function ConnexionContent() {
         </div>
       </aside>
 
-      {/* RIGHT 50%: Warm paper #F6F5F1 + centered white auth card */}
-      <main className="flex-1 bg-background px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:p-10 flex flex-col items-center justify-center gap-5">
+      {/* RIGHT 50%: Warm paper #F6F5F1 (or Midnight Slate in dark mode) + centered auth card */}
+      <main className="relative flex-1 bg-background px-4 py-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] md:p-10 flex flex-col items-center justify-center gap-5">
+        <div className="w-full max-w-[430px] flex items-center justify-between">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-ink-secondary hover:text-ink transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Retour à l&apos;accueil</span>
+          </Link>
+          <ThemeToggle />
+        </div>
         <div className="w-full max-w-[430px] bg-surface border border-border-hairline rounded-card p-5 sm:p-6 md:p-8 shadow-card flex flex-col gap-5">
           {isAuthTab && (
             <div

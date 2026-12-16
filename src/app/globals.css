@@ -123,22 +123,54 @@ html.dark {
   font-variant-numeric: tabular-nums;
 }
 
-.cobalt-grid-bg {
-  background-color: #1A3380;
+.notebook-grid-bg {
+  background-color: rgb(var(--color-background));
   background-image:
-    radial-gradient(circle at 86% 12%, rgba(79, 116, 255, 0.28), transparent 44%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-  background-size: auto, 40px 40px, 40px 40px;
+    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(37, 71, 208, 0.08), transparent 70%),
+    linear-gradient(to right, rgba(20, 22, 28, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(20, 22, 28, 0.045) 1px, transparent 1px);
+  background-size: auto, 36px 36px, 36px 36px;
+}
+
+html.dark .notebook-grid-bg {
+  background-color: rgb(var(--color-background));
+  background-image:
+    radial-gradient(ellipse 75% 45% at 50% 0%, rgba(79, 116, 255, 0.16), transparent 68%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
+  background-size: auto, 36px 36px, 36px 36px;
+}
+
+.cobalt-grid-bg {
+  background-color: #162B73;
+  background-image:
+    radial-gradient(circle at 86% 12%, rgba(79, 116, 255, 0.3), transparent 44%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: auto, 36px 36px, 36px 36px;
 }
 
 html.dark .cobalt-grid-bg {
   background-color: #0D183D;
   background-image:
     radial-gradient(circle at 86% 12%, rgba(79, 116, 255, 0.24), transparent 46%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
-  background-size: auto, 40px 40px, 40px 40px;
+    linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: auto, 36px 36px, 36px 36px;
+}
+
+@keyframes demoProgressFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-demo-progress {
+  transform-origin: left;
+  animation: demoProgressFill 5200ms linear forwards;
 }
 
 /* Subtle scrollbar for tables & horizontal KPI row */
